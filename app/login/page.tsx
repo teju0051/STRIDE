@@ -11,6 +11,10 @@ import {
 } from "firebase/auth";
 import { auth, googleProvider } from "@/lib/firebase";
 import {
+  triggerGlobalLoader,
+  hideGlobalLoader,
+} from "../components/GlobalLoader";
+import {
   User,
   Mail,
   Lock,
@@ -47,6 +51,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
 
   const handleDemoAccess = (role: Role) => {
+    triggerGlobalLoader();
     localStorage.setItem("melonpulse_role", role);
     localStorage.setItem("melonpulse_demo", "true");
     router.push(`/${role}`);
@@ -55,6 +60,7 @@ export default function LoginPage() {
   const handleGoogleSignIn = async () => {
     setError(null);
     setLoading(true);
+    triggerGlobalLoader();
     try {
       const result = await signInWithPopup(auth, googleProvider);
       localStorage.setItem("melonpulse_role", "student");
@@ -62,6 +68,7 @@ export default function LoginPage() {
       localStorage.setItem("melonpulse_user", result.user.email || "");
       router.push("/student");
     } catch (err: unknown) {
+      hideGlobalLoader();
       const message =
         err instanceof Error ? err.message : "Google sign-in failed.";
       setError(message.replace("Firebase: ", ""));
@@ -74,6 +81,7 @@ export default function LoginPage() {
     e.preventDefault();
     setError(null);
     setLoading(true);
+    triggerGlobalLoader();
     try {
       if (mode === "register") {
         const cred = await createUserWithEmailAndPassword(
@@ -91,6 +99,7 @@ export default function LoginPage() {
       localStorage.setItem("melonpulse_demo", "false");
       router.push("/student");
     } catch (err: unknown) {
+      hideGlobalLoader();
       const message =
         err instanceof Error ? err.message : "Authentication failed.";
       setError(message.replace("Firebase: ", ""));
