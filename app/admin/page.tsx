@@ -607,7 +607,7 @@ export default function AdminPortalPage() {
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-bold tracking-tight truncate leading-tight">
-                    STRIDE Edu
+                    STRIDE
                   </p>
                   <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-[#FF4D6D]/15 text-[#FF4D6D]">
                     ADMIN
