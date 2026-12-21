@@ -1710,11 +1710,33 @@ export default function FacultyDashboardPage() {
                     className={`px-3 py-2 rounded-lg border ${t.input}`}
                   >
                     <option value="">Select Subject / Exam</option>
-                    {mySubjects.map((sub) => (
-                      <option key={sub.id} value={sub.name}>
-                        {sub.name} · {sub.batch_name}
-                      </option>
-                    ))}
+                    {(() => {
+                      const names = Array.from(
+                        new Set([
+                          ...mySubjects.map((s) => s.name),
+                          ...students.map((s) => s.subject),
+                        ].filter(Boolean)),
+                      ).sort();
+                      const list =
+                        names.length > 0
+                          ? names
+                          : [
+                              "General",
+                              "Data Structures",
+                              "Database Systems",
+                              "Operating Systems",
+                              "Machine Learning",
+                              "Math & Algorithms",
+                            ];
+                      return list.map((subName) => {
+                        const meta = mySubjects.find((s) => s.name === subName);
+                        return (
+                          <option key={subName} value={subName}>
+                            {meta ? `${subName} · ${meta.batch_name}` : subName}
+                          </option>
+                        );
+                      });
+                    })()}
                   </select>
                   <input
                     required
