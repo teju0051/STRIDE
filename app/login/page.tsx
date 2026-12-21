@@ -40,22 +40,34 @@ export default function LoginPage() {
     triggerGlobalLoader();
 
     try {
-      const res = await signInWithEmail(email, password);
-      if (res.error) {
+      const res = await signInWithEmail(email.trim(), password);
+      if (res?.error) {
         throw new Error(res.error);
       }
 
       const sessionUser = await getCurrentSessionUser();
-      const redirectTo = sessionUser
-        ? ROLE_ROUTES[sessionUser.role]
-        : "/student";
+      const redirectTo =
+        sessionUser && sessionUser.role in ROLE_ROUTES
+          ? ROLE_ROUTES[sessionUser.role]
+          : "/student";
+
       router.push(redirectTo);
     } catch (err: unknown) {
-      hideGlobalLoader();
-      const message =
-        err instanceof Error ? err.message : "Invalid email or password.";
+      let message = "Invalid email or password.";
+
+      if (
+        err instanceof TypeError &&
+        err.message.toLowerCase().includes("fetch")
+      ) {
+        message =
+          "Unable to reach the authentication server. Check your internet connection, API/Supabase URL, or ad blocker.";
+      } else if (err instanceof Error && err.message) {
+        message = err.message;
+      }
+
       setError(message);
     } finally {
+      hideGlobalLoader();
       setLoading(false);
     }
   };
