@@ -51,7 +51,7 @@ export default function LoginPage() {
           ? ROLE_ROUTES[sessionUser.role]
           : "/student";
 
-      router.push(redirectTo);
+      router.replace(redirectTo);
     } catch (err: unknown) {
       let message = "Invalid email or password.";
 
