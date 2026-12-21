@@ -3,7 +3,11 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { signInWithEmail } from "@/lib/authService";
+import {
+  signInWithEmail,
+  getCurrentSessionUser,
+  ROLE_ROUTES,
+} from "@/lib/authService";
 import {
   triggerGlobalLoader,
   hideGlobalLoader,
@@ -36,7 +40,15 @@ export default function LoginPage() {
     triggerGlobalLoader();
 
     try {
-      const { redirectTo } = await signInWithEmail(email, password);
+      const res = await signInWithEmail(email, password);
+      if (res.error) {
+        throw new Error(res.error);
+      }
+
+      const sessionUser = await getCurrentSessionUser();
+      const redirectTo = sessionUser
+        ? ROLE_ROUTES[sessionUser.role]
+        : "/student";
       router.push(redirectTo);
     } catch (err: unknown) {
       hideGlobalLoader();
