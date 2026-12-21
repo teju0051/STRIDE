@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import Papa from "papaparse";
 import { supabase } from "@/lib/supabase";
 import {
   getCurrentSessionUser,
@@ -219,20 +220,145 @@ function StrideBrandLogo({ collapsed }: { collapsed: boolean }) {
 }
 
 function parseCsvRows(text: string): Record<string, string>[] {
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length < 2) return [];
-  const headers = lines[0].split(",").map((h) => h.trim());
-  return lines.slice(1).map((line) => {
-    const cols = line.split(",").map((c) => c.trim());
-    const obj: Record<string, string> = {};
-    headers.forEach((h, idx) => {
-      obj[h] = cols[idx] ?? "";
-    });
-    return obj;
+  const cleaned = text.replace(/^\uFEFF/, "");
+  const parsed = Papa.parse<Record<string, string>>(cleaned, {
+    header: true,
+    skipEmptyLines: "greedy",
+    transformHeader: (header) => header.replace(/^\uFEFF/, "").trim(),
+    transform: (value) => (typeof value === "string" ? value.trim() : value),
   });
+  return (parsed.data || []).filter((row) =>
+    Object.values(row).some((val) => String(val ?? "").trim() !== ""),
+  );
+}
+
+function normalizeCsvKey(key: string): string {
+  return key
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+function parsePctNumber(val: unknown): number {
+  const cleaned = String(val ?? "")
+    .replace(/%/g, "")
+    .replace(/,/g, "")
+    .trim();
+  if (!cleaned) return 0;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0;
+}
+
+function buildStudentRecordsFromCsv(
+  rawRows: Record<string, string>[],
+): StudentRow[] {
+  const batchSeq = new Map<string, number>();
+  const byId = new Map<string, StudentRow>();
+
+  for (const raw of rawRows) {
+    const row: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw || {})) {
+      const nk = normalizeCsvKey(k);
+      if (nk) row[nk] = String(v ?? "").trim();
+    }
+    const pick = (keys: string[]) => {
+      for (const k of keys) {
+        if (row[k] !== undefined && row[k] !== "") return row[k];
+      }
+      return "";
+    };
+
+    const rawBatch = pick([
+      "batch_name",
+      "batch",
+      "cohort",
+      "dept",
+      "department",
+      "dept_batch",
+      "class",
+    ]);
+    const batch = (rawBatch || "GENERAL").toUpperCase();
+    const nextSeq = (batchSeq.get(batch) || 0) + 1;
+    batchSeq.set(batch, nextSeq);
+
+    const rawId = pick([
+      "student_id",
+      "student_code",
+      "roll_no",
+      "roll_number",
+      "id",
+      "code",
+    ]);
+    const rawName = pick(["student_name", "full_name", "name", "student"]);
+    const initials =
+      (rawName || "ST")
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((p) => p[0]?.toUpperCase() || "")
+        .join("") || "ST";
+    const cleanBatch = batch.replace(/[^A-Z0-9]+/g, "") || "GEN";
+    const id = (
+      rawId || `${cleanBatch}-${String(nextSeq).padStart(3, "0")}-${initials}`
+    )
+      .trim()
+      .toUpperCase();
+
+    const rawEmail = pick(["email", "student_email", "email_id", "mail"]);
+    const subject = pick(["subject", "subject_name", "course"]) || "General";
+    const attendance = parsePctNumber(
+      pick([
+        "attendance",
+        "attendance_pct",
+        "attendance_percent",
+        "attendance_percentage",
+        "att",
+      ]),
+    );
+    const test1 = parsePctNumber(
+      pick(["test1", "test_1", "t1", "quiz1", "quiz_1"]),
+    );
+    const test2 = parsePctNumber(
+      pick(["test2", "test_2", "t2", "quiz2", "quiz_2"]),
+    );
+    const rawTest3 = pick(["test3", "test_3", "t3", "quiz3", "quiz_3"]);
+    const rawExam = pick([
+      "exam_marks",
+      "marks",
+      "final_marks",
+      "score",
+      "exam_score",
+      "latest_marks",
+    ]);
+    const test3 = parsePctNumber(rawTest3 !== "" ? rawTest3 : rawExam);
+    const assignments = parsePctNumber(
+      pick([
+        "assignments",
+        "assignment",
+        "assignment_completion",
+        "homework",
+        "homework_completion",
+        "hw",
+      ]),
+    );
+
+    byId.set(id, {
+      id,
+      subject,
+      batch_name: batch,
+      student_email: rawEmail ? rawEmail.toLowerCase() : null,
+      attendance,
+      test1,
+      test2,
+      test3,
+      assignments,
+      status: "Active",
+    });
+  }
+
+  return Array.from(byId.values());
 }
 
 function classifyStudent(s: StudentRow, rules: RuleConfig) {
@@ -283,6 +409,8 @@ function WatermelonTrendChart({
   attCurve,
   marksCurve,
   areaFill,
+  marksPoints,
+  attAvg,
   animKey,
   hasData,
 }: {
@@ -291,6 +419,8 @@ function WatermelonTrendChart({
   attCurve: string;
   marksCurve: string;
   areaFill: string;
+  marksPoints: { label: string; value: number; x: number; y: number }[];
+  attAvg: number;
   animKey: number;
   hasData: boolean;
 }) {
@@ -403,19 +533,51 @@ function WatermelonTrendChart({
               strokeWidth="2.8"
               strokeLinecap="round"
             />
+            {marksPoints.map((pt) => (
+              <g key={pt.label}>
+                <circle
+                  cx={pt.x}
+                  cy={pt.y}
+                  r="4"
+                  fill="#FF7A59"
+                  stroke={isDark ? "#121215" : "#FFFFFF"}
+                  strokeWidth="1.5"
+                />
+                <text
+                  x={pt.x}
+                  y={Math.max(14, pt.y - 9)}
+                  fontSize="10"
+                  fontWeight="600"
+                  fill="#FF7A59"
+                  textAnchor="middle"
+                >
+                  {pt.value}%
+                </text>
+              </g>
+            ))}
+            <text
+              x="335"
+              y={Math.max(14, 184 - (attAvg / 100) * 160 - 7)}
+              fontSize="10"
+              fontWeight="600"
+              fill="#E5252A"
+              textAnchor="middle"
+            >
+              Avg Attendance {attAvg}%
+            </text>
           </g>
         )}
 
-        {["Test 1", "Test 2", "Test 3", "Test 4"].map((wk, idx) => (
+        {marksPoints.map((pt) => (
           <text
-            key={wk}
-            x={115 + idx * 155}
+            key={pt.label}
+            x={pt.x}
             y="210"
             fontSize="10"
             fill={isDark ? "#71717A" : "#9CA3AF"}
             textAnchor="middle"
           >
-            {wk}
+            {pt.label}
           </text>
         ))}
       </svg>
@@ -427,6 +589,7 @@ export default function AdminSuitePage() {
   const router = useRouter();
   const seedStudentsRef = useRef<HTMLInputElement | null>(null);
   const seedFacultyRef = useRef<HTMLInputElement | null>(null);
+  const quickSeedInputRef = useRef<HTMLInputElement | null>(null);
 
   const [authorized, setAuthorized] = useState(false);
   const [adminName, setAdminName] = useState("Tejas");
@@ -447,6 +610,19 @@ export default function AdminSuitePage() {
   const [stagedFaculty, setStagedFaculty] = useState<Record<string, string>[]>(
     [],
   );
+  const [seedSummary, setSeedSummary] = useState<{
+    batchesUpserted: number;
+    subjectsAdded: number;
+    facultyProvisioned: number;
+    studentsProvisioned: number;
+    studentRecordsSaved: number;
+    totalErrors: number;
+    errors: string[];
+  } | null>(null);
+
+  const [csvStudents, setCsvStudents] = useState<StudentRow[] | null>(null);
+  const [csvFileName, setCsvFileName] = useState<string>("");
+  const [csvSyncStatus, setCsvSyncStatus] = useState<string>("");
 
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(
     null,
@@ -744,9 +920,14 @@ export default function AdminSuitePage() {
     subjects,
   ]);
 
+  const effectiveStudents = useMemo(
+    () => (csvStudents && csvStudents.length > 0 ? csvStudents : students),
+    [csvStudents, students],
+  );
+
   const analyzedStudents = useMemo(
-    () => students.map((s) => classifyStudent(s, rules)),
-    [students, rules],
+    () => effectiveStudents.map((s) => classifyStudent(s, rules)),
+    [effectiveStudents, rules],
   );
   const selectedStudent = useMemo(
     () => analyzedStudents.find((s) => s.id === selectedStudentId) ?? null,
@@ -796,7 +977,9 @@ export default function AdminSuitePage() {
   }, [analyzedStudents]);
 
   const subjectCards = useMemo(() => {
-    const names = Array.from(new Set(students.map((s) => s.subject)));
+    const names = Array.from(
+      new Set(effectiveStudents.map((s) => s.subject)),
+    ).sort();
     if (names.length === 0) {
       return GHOST_SUBJECTS.map((subject) => ({
         subject,
@@ -820,29 +1003,43 @@ export default function AdminSuitePage() {
         ),
       };
     });
-  }, [students, analyzedStudents]);
+  }, [effectiveStudents, analyzedStudents]);
 
   const trendPaths = useMemo(() => {
     const toY = (pct: number) =>
       Math.max(24, Math.min(184, 184 - (pct / 100) * 160));
-    const ptsAtt = [
-      subjectCards[0]?.avgAttendance ?? 0,
-      subjectCards[1]?.avgAttendance ?? 0,
-      subjectCards[2]?.avgAttendance ?? 0,
-      stats.avgAtt,
-    ].map(toY);
-    const ptsMarks = [
-      subjectCards[0]?.avgMarks ?? 0,
-      subjectCards[1]?.avgMarks ?? 0,
-      subjectCards[2]?.avgMarks ?? 0,
-      stats.avgMarks,
-    ].map(toY);
-    const xs = [55, 225, 425, 620];
-    const attCurve = `M ${xs[0]} ${ptsAtt[0]} C 140 ${ptsAtt[0] - 12}, 155 ${ptsAtt[1] + 10}, ${xs[1]} ${ptsAtt[1]} C 315 ${ptsAtt[1] - 18}, 345 ${ptsAtt[2] + 14}, ${xs[2]} ${ptsAtt[2]} C 510 ${ptsAtt[2] - 20}, 565 ${ptsAtt[3] + 8}, ${xs[3]} ${ptsAtt[3]}`;
-    const marksCurve = `M ${xs[0]} ${ptsMarks[0]} C 145 ${ptsMarks[0] + 6}, 160 ${ptsMarks[1] - 8}, ${xs[1]} ${ptsMarks[1]} C 320 ${ptsMarks[1] + 10}, 355 ${ptsMarks[2] - 12}, ${xs[2]} ${ptsMarks[2]} C 520 ${ptsMarks[2] + 6}, 570 ${ptsMarks[3] - 4}, ${xs[3]} ${ptsMarks[3]}`;
+    const total = analyzedStudents.length;
+    const avgOf = (getter: (s: StudentRow) => number) =>
+      total
+        ? Math.round(
+            analyzedStudents.reduce((acc, s) => acc + getter(s), 0) / total,
+          )
+        : 0;
+    const avgT1 = avgOf((s) => s.test1);
+    const avgT2 = avgOf((s) => s.test2);
+    const avgT3 = avgOf((s) => s.test3);
+    const avgHW = avgOf((s) => s.assignments);
+    const fourthVal = avgHW > 0 ? avgHW : avgT3;
+    const fourthLabel = avgHW > 0 ? "Assignments" : "Current";
+    const xs = [68, 245, 425, 595];
+    const marksRaw = [
+      { label: "Test 1", value: avgT1 || avgT3 },
+      { label: "Test 2", value: avgT2 || avgT3 },
+      { label: "Test 3", value: avgT3 },
+      { label: fourthLabel, value: fourthVal },
+    ];
+    const marksPoints = marksRaw.map((m, idx) => ({
+      ...m,
+      x: xs[idx],
+      y: toY(m.value),
+    }));
+    const attY = toY(stats.avgAtt);
+    const attCurve = `M ${xs[0]} ${attY} L ${xs[3]} ${attY}`;
+    const ptsMarks = marksPoints.map((p) => p.y);
+    const marksCurve = `M ${xs[0]} ${ptsMarks[0]} C 155 ${ptsMarks[0]}, 160 ${ptsMarks[1]}, ${xs[1]} ${ptsMarks[1]} C 335 ${ptsMarks[1]}, 340 ${ptsMarks[2]}, ${xs[2]} ${ptsMarks[2]} C 510 ${ptsMarks[2]}, 515 ${ptsMarks[3]}, ${xs[3]} ${ptsMarks[3]}`;
     const areaFill = `${attCurve} L ${xs[3]} 184 L ${xs[0]} 184 Z`;
-    return { attCurve, marksCurve, areaFill };
-  }, [subjectCards, stats.avgAtt, stats.avgMarks]);
+    return { attCurve, marksCurve, areaFill, marksPoints };
+  }, [analyzedStudents, stats.avgAtt]);
 
   const donutSegments = useMemo(() => {
     const C = 339.29;
@@ -985,61 +1182,420 @@ export default function AdminSuitePage() {
     await loadAll();
   };
 
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("stride_quick_csv_v1");
+      if (!saved) return;
+      const parsed = JSON.parse(saved) as {
+        fileName?: string;
+        rows?: StudentRow[];
+      };
+      if (Array.isArray(parsed.rows) && parsed.rows.length > 0) {
+        setCsvStudents(parsed.rows);
+        setCsvFileName(parsed.fileName || "uploaded.csv");
+        setCsvSyncStatus("Loaded from last CSV upload");
+      }
+    } catch {
+      // Ignore invalid localStorage payload
+    }
+  }, []);
+
+  const handleQuickSeedCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      const rawRows = parseCsvRows(String(ev.target?.result || ""));
+      const records = buildStudentRecordsFromCsv(rawRows);
+      if (records.length === 0) {
+        notify("No valid student rows found in CSV.");
+        return;
+      }
+
+      // 1. Immediately show CSV results on the Dashboard (Customer Churn pattern!)
+      setCsvStudents(records);
+      setCsvFileName(file.name);
+      setCsvSyncStatus("Showing live CSV · syncing to database...");
+      setStagedStudents(rawRows);
+      setActiveModule("overview");
+      setChartAnimKey((k) => k + 1);
+      try {
+        window.localStorage.setItem(
+          "stride_quick_csv_v1",
+          JSON.stringify({ fileName: file.name, rows: records }),
+        );
+      } catch {
+        // Ignore storage quota issues
+      }
+      notify(`Loaded ${records.length} students from ${file.name} onto Dashboard`);
+
+      // 2. Also persist to Supabase in the background (best-effort)
+      try {
+        const uniqueBatches = Array.from(
+          new Set(records.map((r) => r.batch_name).filter(Boolean)),
+        );
+        if (uniqueBatches.length > 0) {
+          await supabase
+            .from("batches")
+            .upsert(
+              uniqueBatches.map((name) => ({ name })),
+              { onConflict: "name" },
+            );
+        }
+
+        const payload = records.map((r) => ({
+          id: r.id,
+          subject: r.subject,
+          batch_name: r.batch_name,
+          student_email: r.student_email,
+          attendance: r.attendance,
+          test1: r.test1,
+          test2: r.test2,
+          test3: r.test3,
+          assignments: r.assignments,
+          status: r.status || "Active",
+        }));
+
+        const { error: upErr } = await supabase
+          .from("students")
+          .upsert(payload, { onConflict: "id" });
+
+        if (upErr) {
+          const safePayload = payload.map((r) => ({
+            ...r,
+            student_email: null,
+          }));
+          const { error: retryErr } = await supabase
+            .from("students")
+            .upsert(safePayload, { onConflict: "id" });
+          if (retryErr) {
+            setCsvSyncStatus(`Showing live CSV (DB sync note: ${retryErr.message})`);
+            return;
+          }
+        }
+
+        for (const r of records) {
+          if (!r.student_email) continue;
+          await supabase
+            .from("profiles")
+            .update({ student_code: r.id, batch_name: r.batch_name })
+            .eq("email", r.student_email.toLowerCase());
+        }
+
+        setCsvSyncStatus(`Synced ${records.length} records to Supabase`);
+        await loadAll();
+      } catch {
+        setCsvSyncStatus("Showing live CSV locally");
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
+  const clearQuickCsv = () => {
+    setCsvStudents(null);
+    setCsvFileName("");
+    setCsvSyncStatus("");
+    try {
+      window.localStorage.removeItem("stride_quick_csv_v1");
+    } catch {
+      // Ignore storage errors
+    }
+    setChartAnimKey((k) => k + 1);
+    notify("Switched Dashboard back to live database records");
+  };
+
   const runSeedImport = async () => {
     if (stagedStudents.length === 0 && stagedFaculty.length === 0) {
       return notify("Select a student or faculty seed CSV first.");
     }
     setSeeding(true);
+    setSeedSummary(null);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45000);
+    const timer = setTimeout(() => controller.abort(), 90000);
+
+    const directStudentRecords = buildStudentRecordsFromCsv(stagedStudents);
+    const errors: string[] = [];
+    let batchesUpserted = 0;
+    let subjectsAdded = 0;
+    let facultyProvisioned = 0;
+    let studentsProvisioned = 0;
+    let studentRecordsSaved = 0;
+
+    // Fallback helper matching the exact write path used by Manual Add
+    const syncStudentsDirectly = async (
+      records: StudentRow[],
+    ): Promise<number> => {
+      if (records.length === 0) return 0;
+
+      // Ensure batches exist (best-effort)
+      const uniqueBatches = Array.from(
+        new Set(records.map((r) => r.batch_name).filter(Boolean)),
+      );
+      if (uniqueBatches.length > 0) {
+        const { error: bErr } = await supabase
+          .from("batches")
+          .upsert(
+            uniqueBatches.map((name) => ({ name })),
+            { onConflict: "name" },
+          );
+        if (!bErr) {
+          batchesUpserted = Math.max(batchesUpserted, uniqueBatches.length);
+        } else {
+          const { data: existingBatches } = await supabase
+            .from("batches")
+            .select("name");
+          const existingNames = new Set(
+            (existingBatches || []).map((b) =>
+              String(b.name || "").toUpperCase(),
+            ),
+          );
+          const missing = uniqueBatches.filter(
+            (name) => !existingNames.has(name.toUpperCase()),
+          );
+          if (missing.length > 0) {
+            const { error: insErr } = await supabase
+              .from("batches")
+              .insert(missing.map((name) => ({ name })));
+            if (!insErr) {
+              batchesUpserted = Math.max(batchesUpserted, missing.length);
+            }
+          }
+        }
+      }
+
+      // Ensure subjects exist (best-effort)
+      const subjectPairs = new Map<
+        string,
+        { name: string; batch_name: string }
+      >();
+      for (const r of records) {
+        const key = `${r.batch_name.toUpperCase()}::${r.subject.toLowerCase()}`;
+        if (!subjectPairs.has(key)) {
+          subjectPairs.set(key, { name: r.subject, batch_name: r.batch_name });
+        }
+      }
+      if (subjectPairs.size > 0) {
+        const { data: existingSubs } = await supabase
+          .from("subjects")
+          .select("name, batch_name");
+        const existingSubKeys = new Set(
+          (existingSubs || []).map(
+            (s) =>
+              `${String(s.batch_name || "").toUpperCase()}::${String(s.name || "").toLowerCase()}`,
+          ),
+        );
+        const missingSubs = Array.from(subjectPairs.entries())
+          .filter(([k]) => !existingSubKeys.has(k))
+          .map(([, v]) => ({
+            name: v.name,
+            batch_name: v.batch_name,
+            faculty_email: "faculty@zentech.in",
+            faculty_name: "Assigned Faculty",
+          }));
+        if (missingSubs.length > 0) {
+          const { error: subErr } = await supabase
+            .from("subjects")
+            .insert(missingSubs);
+          if (!subErr) {
+            subjectsAdded = Math.max(subjectsAdded, missingSubs.length);
+          }
+        }
+      }
+
+      // Ensure student profiles show Student ID & Dept / Batch (matches existing rows by email)
+      for (const r of records) {
+        if (!r.student_email) continue;
+        await supabase
+          .from("profiles")
+          .update({
+            student_code: r.id,
+            batch_name: r.batch_name,
+          })
+          .eq("email", r.student_email.toLowerCase());
+      }
+
+      const payload = records.map((r) => ({
+        id: r.id,
+        subject: r.subject,
+        batch_name: r.batch_name,
+        student_email: r.student_email,
+        attendance: r.attendance,
+        test1: r.test1,
+        test2: r.test2,
+        test3: r.test3,
+        assignments: r.assignments,
+        status: r.status || "Active",
+      }));
+
+      const { error: upErr } = await supabase
+        .from("students")
+        .upsert(payload, { onConflict: "id" });
+      if (!upErr) return payload.length;
+
+      // Retry without student_email (matches Manual Add when FK/profile isn't linked yet)
+      const safePayload = payload.map((r) => ({
+        ...r,
+        student_email: null,
+      }));
+      const { error: retryErr } = await supabase
+        .from("students")
+        .upsert(safePayload, { onConflict: "id" });
+      if (!retryErr) return safePayload.length;
+
+      // Final per-row fallback so valid rows still appear on Dashboard
+      let savedCount = 0;
+      for (const row of safePayload) {
+        const { error: rowErr } = await supabase
+          .from("students")
+          .upsert(row, { onConflict: "id" });
+        if (!rowErr) {
+          savedCount += 1;
+        } else {
+          errors.push(`student ${row.id}: ${rowErr.message}`);
+        }
+      }
+      if (savedCount === 0) {
+        errors.push(`Direct students sync failed: ${retryErr.message}`);
+      }
+      return savedCount;
+    };
 
     try {
-      const { data: refreshed, error: refreshErr } =
-        await supabase.auth.refreshSession();
-      const token = refreshed.session?.access_token;
-      if (refreshErr || !token) {
-        return notify("Session expired — please sign out and log in again.");
-      }
-
-      const res = await fetch("/api/admin/seed-import", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          students: stagedStudents,
-          faculty: stagedFaculty,
-        }),
-        signal: controller.signal,
-      });
-
-      const text = await res.text();
-      let json: Record<string, unknown> = {};
+      // 1. Try server seed-import API first (creates Auth users + profiles + batches + subjects + students)
+      let apiSucceeded = false;
       try {
-        json = JSON.parse(text);
-      } catch {
-        return notify(`Server error (${res.status}): ${text.slice(0, 120)}`);
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        const token = refreshed.session?.access_token;
+
+        if (!token) {
+          errors.push(
+            "No active auth token for server provisioning — syncing student records directly to Dashboard.",
+          );
+        } else {
+          const res = await fetch("/api/admin/seed-import", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              students: stagedStudents,
+              faculty: stagedFaculty,
+            }),
+            signal: controller.signal,
+          });
+
+          const text = await res.text();
+          let json: Record<string, unknown> = {};
+          try {
+            json = JSON.parse(text);
+          } catch {
+            errors.push(
+              `Server seed API returned non-JSON (${res.status}) — syncing student records directly.`,
+            );
+          }
+
+          if (!res.ok) {
+            errors.push(
+              `Server seed API (${res.status}): ${String(json.error || "failed")} — syncing student records directly.`,
+            );
+          } else {
+            apiSucceeded = true;
+            batchesUpserted = Number(json.batchesUpserted ?? 0);
+            subjectsAdded = Number(json.subjectsAdded ?? 0);
+            facultyProvisioned = Number(json.facultyProvisioned ?? 0);
+            studentsProvisioned = Number(json.studentsProvisioned ?? 0);
+            studentRecordsSaved = Number(json.studentRecordsSaved ?? 0);
+            if (Array.isArray(json.errors)) {
+              for (const e of json.errors) errors.push(String(e));
+            }
+          }
+        }
+      } catch (apiErr) {
+        if (apiErr instanceof DOMException && apiErr.name === "AbortError") {
+          errors.push(
+            "Server seed API timed out — syncing student records directly.",
+          );
+        } else {
+          errors.push(
+            `Server seed API error (${apiErr instanceof Error ? apiErr.message : "unknown"}) — syncing student records directly.`,
+          );
+        }
       }
 
-      if (!res.ok) {
-        return notify(
-          String(json.error || `Seed import failed (${res.status})`),
-        );
+      // 2. Guarantee CSV student records land in `public.students` (exact same path as Manual Add!)
+      if (
+        directStudentRecords.length > 0 &&
+        (!apiSucceeded || studentRecordsSaved < directStudentRecords.length)
+      ) {
+        const directSaved = await syncStudentsDirectly(directStudentRecords);
+        if (directSaved > studentRecordsSaved) {
+          studentRecordsSaved = directSaved;
+          // If the server API failed completely, clear only non-fatal fallback noise when rows actually saved
+          if (directSaved === directStudentRecords.length && !apiSucceeded) {
+            await logAudit(
+              "SEED_IMPORT_DIRECT",
+              `records:${directSaved},batches:${batchesUpserted}`,
+            );
+          }
+        }
       }
 
-      setStagedStudents([]);
-      setStagedFaculty([]);
-      const errs = Array.isArray(json.errors) ? json.errors : [];
-      notify(
-        `Seeded ${json.facultyProvisioned ?? 0} faculty, ${json.studentsProvisioned ?? 0} students, ${json.subjectsAdded ?? 0} subjects${errs.length ? ` (${errs.length} warnings)` : ""}`,
-      );
+      const summary = {
+        batchesUpserted,
+        subjectsAdded,
+        facultyProvisioned,
+        studentsProvisioned,
+        studentRecordsSaved,
+        totalErrors: errors.length,
+        errors,
+      };
+      setSeedSummary(summary);
+
+      // Refresh dashboard data immediately
       await loadAll();
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        notify("Seed import timed out after 45s — try smaller CSV chunks.");
+      setChartAnimKey((k) => k + 1);
+
+      // Keep staged rows only if zero student records saved or errors remain
+      if (directStudentRecords.length > 0) {
+        setCsvStudents(directStudentRecords);
+        setCsvFileName("seed-import.csv");
+        setCsvSyncStatus(
+          studentRecordsSaved > 0
+            ? `Synced ${studentRecordsSaved} records to Supabase`
+            : "Showing live CSV locally",
+        );
+        try {
+          window.localStorage.setItem(
+            "stride_quick_csv_v1",
+            JSON.stringify({
+              fileName: "seed-import.csv",
+              rows: directStudentRecords,
+            }),
+          );
+        } catch {
+          // Ignore storage quota issues
+        }
+      }
+
+      if (studentRecordsSaved > 0 && errors.length === 0) {
+        setStagedStudents([]);
+        setStagedFaculty([]);
+        notify(
+          `Imported ${studentRecordsSaved} student record${studentRecordsSaved === 1 ? "" : "s"} — Dashboard updated!`,
+        );
+        // Take the user straight to the Dashboard so they immediately see the updated graphs
+        setActiveModule("overview");
+      } else if (studentRecordsSaved > 0) {
+        notify(
+          `Synced ${studentRecordsSaved} student record${studentRecordsSaved === 1 ? "" : "s"} to Dashboard (${errors.length} note${errors.length === 1 ? "" : "s"} — see panel)`,
+        );
       } else {
-        notify(err instanceof Error ? err.message : "Seed import failed");
+        notify(
+          errors[0] ||
+            "No student records were saved. Check CSV columns and errors below.",
+        );
       }
     } finally {
       clearTimeout(timer);
@@ -1092,18 +1648,38 @@ export default function AdminSuitePage() {
     );
 
     await logAudit("FACTORY_RESET", "preserved_demo_accounts");
+    setCsvStudents(null);
+    setCsvFileName("");
+    setCsvSyncStatus("");
+    try {
+      window.localStorage.removeItem("stride_quick_csv_v1");
+    } catch {
+      // Ignore storage errors
+    }
     notify("Factory reset complete (demo accounts preserved)");
     await loadAll();
   };
 
   const downloadSampleCsv = () => {
-    const csv =
-      "student_id,student_name,email,default_password,batch_name,subject,attendance,test1,test2,test3,assignments\nIT-001-SG,Sonal Gupta,sonal.gupta@zentech.in,Student@121,IT,Data Structures,92,84,86,88,90\n";
+    const csv = [
+      "student_id,student_name,email,default_password,batch_name,subject,attendance,test1,test2,test3,assignments",
+      "STU-201,Aarav Sharma,aarav.sharma@zentech.in,Student@121,CS-101,Data Structures,56,72,58,41,47",
+      "STU-202,Riya Kadam,riya.kadam@zentech.in,Student@121,CS-101,Database Systems,71,69,63,58,69",
+      "STU-203,Priya Mehta,priya.mehta@zentech.in,Student@121,CS-102,Operating Systems,92,81,84,86,95",
+      "STU-204,Siddhant Patil,siddhant.patil@zentech.in,Student@121,DS-201,Machine Learning,62,68,57,48,54",
+      "STU-205,Sanya Patil,sanya.patil@zentech.in,Student@121,DS-201,Math & Algorithms,79,70,72,73,82",
+      "STU-206,Tanvi Mehta,tanvi.mehta@zentech.in,Student@121,CS-102,Data Structures,88,78,80,84,90",
+      "STU-207,Pranav Gupta,pranav.gupta@zentech.in,Student@121,CS-101,Operating Systems,64,74,61,49,58",
+      "STU-208,Ananya Kulkarni,ananya.kulkarni@zentech.in,Student@121,CS-102,Database Systems,73,70,66,60,72",
+      "STU-209,Kabir Joshi,kabir.joshi@zentech.in,Student@121,DS-201,Math & Algorithms,85,79,82,81,88",
+      "STU-210,Neha Desai,neha.desai@zentech.in,Student@121,CS-101,Machine Learning,59,75,62,44,52",
+      "",
+    ].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "stride-students-template.csv";
+    a.download = "stride-sample-students.csv";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -1354,12 +1930,20 @@ export default function AdminSuitePage() {
             )}
             {(quickActionsOpen || sidebarCollapsed) && (
               <div className="space-y-1">
+                <input
+                  ref={quickSeedInputRef}
+                  type="file"
+                  accept=".csv,text/csv"
+                  className="hidden"
+                  onChange={handleQuickSeedCsv}
+                />
                 <button
                   type="button"
-                  onClick={() => setActiveModule("backup")}
+                  onClick={() => quickSeedInputRef.current?.click()}
+                  title="Upload CSV and show live results directly on Dashboard"
                   className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-lg text-xs font-medium cursor-pointer ${t.idleNav} ${sidebarCollapsed ? "justify-center" : ""}`}
                 >
-                  <CloudUpload className="w-4 h-4 shrink-0" />
+                  <CloudUpload className="w-4 h-4 shrink-0 text-[#E5252A]" />
                   {!sidebarCollapsed && <span>Seed Import</span>}
                 </button>
                 <button
@@ -1479,6 +2063,38 @@ export default function AdminSuitePage() {
 
           {activeModule === "overview" && (
             <>
+              {csvStudents && csvStudents.length > 0 && (
+                <div
+                  className={`rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border-emerald-500/40 bg-emerald-500/10`}
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 font-semibold">
+                      Live CSV
+                    </span>
+                    <span className="font-semibold truncate">{csvFileName}</span>
+                    <span className={t.muted}>
+                      {csvStudents.length} students · {csvSyncStatus}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => quickSeedInputRef.current?.click()}
+                      className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer ${t.btnGhost}`}
+                    >
+                      Replace CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearQuickCsv}
+                      className="px-2.5 py-1 rounded-md border border-[#E5252A]/40 text-[#ff6b5a] hover:bg-[#E5252A]/10 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Clear / Show DB
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div
                   className={`rounded-xl border p-4 flex flex-col justify-between ${t.card}`}
@@ -1610,11 +2226,19 @@ export default function AdminSuitePage() {
                     attCurve={trendPaths.attCurve}
                     marksCurve={trendPaths.marksCurve}
                     areaFill={trendPaths.areaFill}
+                    marksPoints={trendPaths.marksPoints}
+                    attAvg={stats.avgAtt}
                     animKey={chartAnimKey}
-                    hasData={students.length > 0}
+                    hasData={effectiveStudents.length > 0}
                   />
-                  <div className="mt-3 pt-4 border-t border-inherit grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {subjectCards.slice(0, 4).map((sub) => (
+                  <div
+                    className={`mt-3 pt-4 border-t border-inherit grid gap-3 ${
+                      subjectCards.length >= 5
+                        ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+                        : "grid-cols-2 sm:grid-cols-4"
+                    }`}
+                  >
+                    {subjectCards.map((sub) => (
                       <div key={sub.subject}>
                         <p className={`text-[11px] truncate ${t.muted}`}>
                           {sub.subject}
@@ -1659,20 +2283,22 @@ export default function AdminSuitePage() {
                           stroke={t.grid}
                           strokeWidth="12"
                         />
-                        {donutSegments.map((seg) => (
-                          <circle
-                            key={seg.label}
-                            cx="70"
-                            cy="70"
-                            r="54"
-                            fill="none"
-                            stroke={seg.color}
-                            strokeWidth="12"
-                            strokeLinecap="round"
-                            strokeDasharray={`${seg.dashLen} 339.29`}
-                            strokeDashoffset={-seg.offset}
-                          />
-                        ))}
+                        {donutSegments
+                          .filter((seg) => seg.count > 0)
+                          .map((seg) => (
+                            <circle
+                              key={seg.label}
+                              cx="70"
+                              cy="70"
+                              r="54"
+                              fill="none"
+                              stroke={seg.color}
+                              strokeWidth="12"
+                              strokeLinecap="round"
+                              strokeDasharray={`${seg.dashLen} 339.29`}
+                              strokeDashoffset={-seg.offset}
+                            />
+                          ))}
                       </svg>
                       <div className="absolute inset-0 flex flex-col items-center justify-center">
                         <span className="text-2xl font-bold">
@@ -1830,10 +2456,11 @@ export default function AdminSuitePage() {
               countValue: filteredStudentAccounts.length,
               countAccent: "text-emerald-400",
               formBody: (
-                <form
-                  onSubmit={createAccount}
-                  className="grid grid-cols-1 sm:grid-cols-3 gap-2"
-                >
+                <>
+                  <form
+                    onSubmit={createAccount}
+                    className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                  >
                   <input
                     required
                     value={accName}
@@ -1885,6 +2512,47 @@ export default function AdminSuitePage() {
                     {submitting ? "Creating..." : "Create"}
                   </button>
                 </form>
+                <div className="pt-3 mt-1 border-t border-dashed border-neutral-800/80 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-xs">
+                      Or Upload CSV Dataset (Updates All Dashboard Graphs)
+                    </p>
+                    <p className={`text-[11px] ${t.muted}`}>
+                      {csvStudents && csvStudents.length > 0
+                        ? `Active CSV: ${csvFileName} (${csvStudents.length} students) · ${csvSyncStatus}`
+                        : "Supports student_id, cohort/batch_name, subject, attendance, test1, test2, test3, assignments"}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={downloadSampleCsv}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${t.btnGhost}`}
+                    >
+                      <FileDown className="w-3.5 h-3.5" /> Sample CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quickSeedInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#E5252A] hover:bg-[#CC1E23] text-white font-semibold cursor-pointer"
+                    >
+                      <CloudUpload className="w-3.5 h-3.5" /> Upload CSV
+                    </button>
+                    {csvStudents && csvStudents.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveModule("overview");
+                          setChartAnimKey((k) => k + 1);
+                        }}
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${t.btnGhost}`}
+                      >
+                        Dashboard <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                </>
               ),
               toolbar: (
                 <div
@@ -1937,7 +2605,7 @@ export default function AdminSuitePage() {
               ],
               tableRows: filteredStudentAccounts.map((p) => {
                 const code = (p.student_code || "").toUpperCase();
-                const stuRow = students.find(
+                const stuRow = effectiveStudents.find(
                   (s) =>
                     s.id.toUpperCase() === code ||
                     (s.student_email || "").toLowerCase() ===
@@ -1945,9 +2613,13 @@ export default function AdminSuitePage() {
                 );
                 return (
                   <tr key={p.id}>
-                    <td className="p-3 font-semibold">{code || "-"}</td>
+                    <td className="p-3 font-semibold">
+                      {code || stuRow?.id || "-"}
+                    </td>
                     <td className="p-3">{p.full_name || p.email}</td>
-                    <td className="p-3">{p.batch_name || "-"}</td>
+                    <td className="p-3">
+                      {p.batch_name || stuRow?.batch_name || "-"}
+                    </td>
                     <td className="p-3">{stuRow?.subject || "-"}</td>
                     <td className="p-3">
                       <button
@@ -2676,8 +3348,10 @@ export default function AdminSuitePage() {
                     attCurve={trendPaths.attCurve}
                     marksCurve={trendPaths.marksCurve}
                     areaFill={trendPaths.areaFill}
+                    marksPoints={trendPaths.marksPoints}
+                    attAvg={stats.avgAtt}
                     animKey={chartAnimKey + 10}
-                    hasData={students.length > 0}
+                    hasData={effectiveStudents.length > 0}
                   />
                 </div>
 
@@ -2699,20 +3373,22 @@ export default function AdminSuitePage() {
                           stroke={t.grid}
                           strokeWidth="12"
                         />
-                        {donutSegments.map((seg) => (
-                          <circle
-                            key={seg.label}
-                            cx="70"
-                            cy="70"
-                            r="54"
-                            fill="none"
-                            stroke={seg.color}
-                            strokeWidth="12"
-                            strokeLinecap="round"
-                            strokeDasharray={`${seg.dashLen} 339.29`}
-                            strokeDashoffset={-seg.offset}
-                          />
-                        ))}
+                        {donutSegments
+                          .filter((seg) => seg.count > 0)
+                          .map((seg) => (
+                            <circle
+                              key={seg.label}
+                              cx="70"
+                              cy="70"
+                              r="54"
+                              fill="none"
+                              stroke={seg.color}
+                              strokeWidth="12"
+                              strokeLinecap="round"
+                              strokeDasharray={`${seg.dashLen} 339.29`}
+                              strokeDashoffset={-seg.offset}
+                            />
+                          ))}
                       </svg>
                       <div className="absolute inset-0 flex flex-col items-center justify-center">
                         <span className="text-2xl font-bold">
@@ -2974,6 +3650,55 @@ export default function AdminSuitePage() {
                       {seeding ? "Provisioning..." : "Run Seed Import"}
                     </button>
                   </div>
+
+                  {stagedStudents.length > 0 && (
+                    <div
+                      className={`rounded-lg border p-2.5 text-[11px] ${t.subCard} ${t.muted}`}
+                    >
+                      Detected student columns:{" "}
+                      <span className="font-mono">
+                        {Object.keys(stagedStudents[0] || {}).join(", ") ||
+                          "none"}
+                      </span>
+                    </div>
+                  )}
+
+                  {seedSummary && (
+                    <div
+                      className={`rounded-lg border p-3 text-xs space-y-2 ${
+                        seedSummary.totalErrors > 0
+                          ? "border-[#E5252A]/50 bg-[#E5252A]/10"
+                          : "border-emerald-500/40 bg-emerald-500/10"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-semibold">
+                          Import complete: {seedSummary.facultyProvisioned}{" "}
+                          faculty · {seedSummary.studentsProvisioned} student
+                          profiles · {seedSummary.studentRecordsSaved} student
+                          records saved · {seedSummary.batchesUpserted} batches
+                          · {seedSummary.subjectsAdded} subjects added
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveModule("overview");
+                            setChartAnimKey((k) => k + 1);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[11px] font-semibold cursor-pointer"
+                        >
+                          View Dashboard <ArrowUpRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                      {seedSummary.errors.length > 0 && (
+                        <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-[#ff8b7d]">
+                          {seedSummary.errors.map((errMsg, idx) => (
+                            <li key={idx}>{errMsg}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
