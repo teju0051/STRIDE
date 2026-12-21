@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model — STRIDE Student Academic Support & Performance Analysis System
+// Assumed Data Model  STRIDE Student Academic Support & Performance Analysis System
 // ===============================================================
 //
 // Authority Model:
@@ -135,7 +135,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // ===============================================================
-    // Helper Functions — Auth & RBAC
+    // Helper Functions  Auth & RBAC
     // ===============================================================
 
     function isSignedIn() {
@@ -199,7 +199,7 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // Helper Functions — Schema & Data Integrity
+    // Helper Functions  Schema & Data Integrity
     // ===============================================================
 
     function uidUnchanged() {
@@ -603,7 +603,7 @@ service cloud.firestore {
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.actorRole == userDoc().role;
 
-      // Immutable audit log — updates and deletes strictly prohibited.
+      // Immutable audit log  updates and deletes strictly prohibited.
       allow update, delete: if false;
     }
 

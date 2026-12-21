@@ -1,71 +1,100 @@
-import {
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
-  signInWithPopup,
-  GoogleAuthProvider,
-  updateProfile,
-  setPersistence,
-  browserLocalPersistence,
-  browserSessionPersistence,
-  signOut,
-} from "firebase/auth";
-import { auth } from "@/lib/firebase";
+import { supabase } from "@/lib/supabase";
 
-const googleProvider = new GoogleAuthProvider();
+export type UserRole = "admin" | "faculty" | "student";
 
-export async function loginWithEmail(
-  email: string,
-  password: string,
-  rememberMe: boolean,
-) {
-  await setPersistence(
-    auth,
-    rememberMe ? browserLocalPersistence : browserSessionPersistence,
-  );
-  return signInWithEmailAndPassword(auth, email.trim(), password);
+export const ROLE_ROUTES: Record<UserRole, string> = {
+  admin: "/admin",
+  faculty: "/faculty",
+  student: "/student",
+};
+
+const DEFAULT_ROLE_BY_EMAIL: Record<string, UserRole> = {
+  "tejas@zentech.in": "admin",
+  "parth@zentech.in": "faculty",
+  "faculty@zentech.in": "faculty",
+  "aditya@zentech.in": "student",
+  "student@zentech.in": "student",
+};
+
+export function normalizeRole(value: unknown, email?: string | null): UserRole {
+  if (value === "admin" || value === "faculty" || value === "student") {
+    return value;
+  }
+  if (email) {
+    const mapped = DEFAULT_ROLE_BY_EMAIL[email.trim().toLowerCase()];
+    if (mapped) return mapped;
+  }
+  return "student";
 }
 
-export async function registerWithEmail(
-  fullName: string,
-  email: string,
-  password: string,
-) {
-  const credential = await createUserWithEmailAndPassword(
-    auth,
-    email.trim(),
+export async function signInWithEmail(email: string, password: string) {
+  const cleanEmail = email.trim().toLowerCase();
+
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: cleanEmail,
     password,
+  });
+
+  if (error) throw error;
+  if (!data.user) throw new Error("Unable to load user session.");
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role, full_name")
+    .eq("id", data.user.id)
+    .maybeSingle();
+
+  const role = normalizeRole(
+    profile?.role ?? data.user.user_metadata?.role,
+    cleanEmail,
   );
-  await updateProfile(credential.user, { displayName: fullName.trim() });
-  return credential;
+
+  return {
+    user: data.user,
+    session: data.session,
+    role,
+    fullName:
+      profile?.full_name ??
+      data.user.user_metadata?.full_name ??
+      cleanEmail.split("@")[0],
+    redirectTo: ROLE_ROUTES[role],
+  };
 }
 
-export async function loginWithGoogle() {
-  return signInWithPopup(auth, googleProvider);
+export async function getCurrentSessionUser() {
+  const {
+    data: { session },
+    error,
+  } = await supabase.auth.getSession();
+
+  if (error || !session?.user) {
+    return null;
+  }
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role, full_name")
+    .eq("id", session.user.id)
+    .maybeSingle();
+
+  const role = normalizeRole(
+    profile?.role ?? session.user.user_metadata?.role,
+    session.user.email,
+  );
+
+  return {
+    user: session.user,
+    session,
+    role,
+    fullName:
+      profile?.full_name ??
+      session.user.user_metadata?.full_name ??
+      session.user.email?.split("@")[0] ??
+      "User",
+  };
 }
 
-export async function sendRecoveryEmail(email: string) {
-  return sendPasswordResetEmail(auth, email.trim());
-}
-
-export async function logoutUser() {
-  localStorage.removeItem("melonpulse_demo");
-  return signOut(auth);
-}
-
-export function mapAuthError(err: unknown): string {
-  const msg = err instanceof Error ? err.message : "";
-  if (msg.includes("invalid-credential") || msg.includes("wrong-password")) {
-    return "Invalid email or password. Double-check your credentials or use 1-Click Demo Access.";
-  }
-  if (msg.includes("email-already-in-use")) {
-    return "An account with this email already exists. Try signing in instead.";
-  }
-  if (msg.includes("weak-password")) {
-    return "Password must be at least 6 characters long.";
-  }
-  if (msg.includes("popup-closed-by-user")) {
-    return "Google sign-in popup was closed before completing.";
-  }
-  return "Authentication failed. Verify your Firebase config or try 1-Click Demo Access.";
+export async function signOutUser() {
+  const { error } = await supabase.auth.signOut();
+  if (error) throw error;
 }

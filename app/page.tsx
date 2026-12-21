@@ -262,7 +262,7 @@ export default function LandingPage() {
                   Instant CSV &amp; Manual Entry
                 </h3>
                 <p className="mt-2 text-sm text-white/55 leading-relaxed">
-                  Drop in anonymized class sheets or add single records—every
+                  Drop in anonymized class sheets or add single recordsevery
                   chart and priority badge recalculates on the fly.
                 </p>
               </div>
@@ -308,7 +308,7 @@ export default function LandingPage() {
                 </h3>
                 <p className="mt-2 text-sm text-white/55 leading-relaxed">
                   Catches students whose grades are slipping across consecutive
-                  assessments—even before they hit failing cutoffs.
+                  assessmentseven before they hit failing cutoffs.
                 </p>
               </div>
 
@@ -468,7 +468,7 @@ export default function LandingPage() {
             </h2>
             <p className="mt-3 text-sm text-white/70">
               Jump straight into the Faculty, Admin, or Student workspace with
-              1-click demo access—no setup required.
+              1-click demo accessno setup required.
             </p>
           </div>
           <Link

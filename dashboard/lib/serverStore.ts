@@ -448,8 +448,10 @@ function buildSeedStore(): StoreSchema {
       facultyUid: "usr-fac-1",
       facultyName: "Prof. Aarav Mehta",
       date: "2026-12-18",
-      concern: "Gradual drop across 3 assessments and missed lab sessions in Math & Algorithms.",
-      suggestedAction: "Join Tuesday/Thursday peer study clinic and submit backlog Lab 4–5.",
+      concern:
+        "Gradual drop across 3 assessments and missed lab sessions in Math & Algorithms.",
+      suggestedAction:
+        "Join Tuesday/Thursday peer study clinic and submit backlog Lab 4–5.",
       status: "In Progress",
       createdAt: "2026-12-18T11:30:00.000Z",
     },
@@ -459,8 +461,10 @@ function buildSeedStore(): StoreSchema {
       facultyUid: "usr-fac-1",
       facultyName: "Prof. Aarav Mehta",
       date: "2026-12-17",
-      concern: "Medical absence caused 2-week gap in Data Structures and low midterm score (41%).",
-      suggestedAction: "Provide lecture recordings and schedule catch-up diagnostic quiz.",
+      concern:
+        "Medical absence caused 2-week gap in Data Structures and low midterm score (41%).",
+      suggestedAction:
+        "Provide lecture recordings and schedule catch-up diagnostic quiz.",
       status: "Pending",
       createdAt: "2026-12-17T14:15:00.000Z",
     },
@@ -470,8 +474,10 @@ function buildSeedStore(): StoreSchema {
       facultyUid: "usr-fac-2",
       facultyName: "Dr. Ananya Rao",
       date: "2026-12-15",
-      concern: "Attendance fell below 50% with multiple incomplete assignments.",
-      suggestedAction: "Coordinate academic advisor check-in and weekly milestone tracking.",
+      concern:
+        "Attendance fell below 50% with multiple incomplete assignments.",
+      suggestedAction:
+        "Coordinate academic advisor check-in and weekly milestone tracking.",
       status: "Pending",
       createdAt: "2026-12-15T10:00:00.000Z",
     },
@@ -567,7 +573,8 @@ function buildSeedStore(): StoreSchema {
       actorName: "Dr. Ananya Rao",
       actorRole: "faculty",
       action: "DATASET_UPLOADED",
-      details: "Uploaded ds201_batch_assessment_3.csv (6 valid, 1 error skipped).",
+      details:
+        "Uploaded ds201_batch_assessment_3.csv (6 valid, 1 error skipped).",
       target: "DS-002",
       createdAt: "2026-12-19T14:20:00.000Z",
     },
@@ -650,7 +657,7 @@ function persistStore(store: StoreSchema) {
     }
     fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), "utf-8");
   } catch {
-    // Ignore read-only FS environments (e.g., serverless) — memoryStore still works
+    // Ignore read-only FS environments (e.g., serverless)  memoryStore still works
   }
 }
 

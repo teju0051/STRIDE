@@ -9,7 +9,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "STRIDE — Student Academic Support & Performance Analysis",
+  title: "STRIDE  Student Academic Support & Performance Analysis",
   description:
     "Explainable rule-based academic analytics to help faculty identify and support at-risk students early.",
 };
