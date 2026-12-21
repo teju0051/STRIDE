@@ -36,6 +36,9 @@ export async function POST(req: Request) {
     });
 
     const cleanEmail = email.trim().toLowerCase();
+    const cleanName = fullName.trim();
+    const cleanBatch = batchName ? batchName.trim() : null;
+    const cleanCode = studentCode ? studentCode.trim().toUpperCase() : null;
 
     const { data, error } = await supabaseAdmin.auth.admin.createUser({
       email: cleanEmail,
@@ -43,9 +46,9 @@ export async function POST(req: Request) {
       email_confirm: true,
       user_metadata: {
         role,
-        full_name: fullName.trim(),
-        batch_name: batchName || null,
-        student_code: studentCode || null,
+        full_name: cleanName,
+        batch_name: cleanBatch,
+        student_code: cleanCode,
       },
     });
 
@@ -56,26 +59,43 @@ export async function POST(req: Request) {
       );
     }
 
-    // Sync profile row
-    await supabaseAdmin.from("profiles").upsert({
+    // Sync profile row (handle existing trigger-created rows safely)
+    const profileRow = {
       id: data.user.id,
       email: cleanEmail,
       role,
-      full_name: fullName.trim(),
-      batch_name: batchName || null,
-      student_code: studentCode || null,
-    });
+      full_name: cleanName,
+      batch_name: cleanBatch,
+      student_code: cleanCode,
+    };
+
+    const { error: upsertErr } = await supabaseAdmin
+      .from("profiles")
+      .upsert(profileRow, { onConflict: "id" });
+
+    let profileError: string | null = null;
+    if (upsertErr) {
+      const { id: _id, ...updateFields } = profileRow;
+      void _id;
+      const { error: byIdErr, data: byIdData } = await supabaseAdmin
+        .from("profiles")
+        .update(updateFields)
+        .eq("id", data.user.id)
+        .select("id");
+
+      if (byIdErr || !byIdData || byIdData.length === 0) {
+        const { error: byEmailErr } = await supabaseAdmin
+          .from("profiles")
+          .update(updateFields)
+          .eq("email", cleanEmail);
+        if (byEmailErr) profileError = byEmailErr.message;
+      }
+    }
 
     return NextResponse.json({
       success: true,
-      user: {
-        id: data.user.id,
-        email: cleanEmail,
-        role,
-        full_name: fullName.trim(),
-        batch_name: batchName || null,
-        student_code: studentCode || null,
-      },
+      profileError,
+      user: profileRow,
     });
   } catch (err: unknown) {
     return NextResponse.json(

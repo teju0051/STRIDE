@@ -848,11 +848,19 @@ export default function AdminSuitePage() {
     [profiles],
   );
   const teachers = useMemo(
-    () => realProfiles.filter((p) => p.role === "faculty"),
-    [realProfiles],
+    () =>
+      profiles.filter((p) => {
+        const r = (p.role || "").trim().toLowerCase();
+        return r === "faculty" || r === "teacher";
+      }),
+    [profiles],
   );
   const studentAccounts = useMemo(
-    () => realProfiles.filter((p) => p.role === "student"),
+    () =>
+      realProfiles.filter((p) => {
+        const r = (p.role || "").trim().toLowerCase();
+        return r === "student";
+      }),
     [realProfiles],
   );
 
@@ -879,36 +887,53 @@ export default function AdminSuitePage() {
     return s.id;
   };
 
+  const effectiveStudents = useMemo(() => {
+    if (!csvStudents || csvStudents.length === 0) return students;
+    const map = new Map<string, StudentRow>();
+    for (const s of students) map.set(s.id.trim().toUpperCase(), s);
+    for (const s of csvStudents) map.set(s.id.trim().toUpperCase(), s);
+    return Array.from(map.values());
+  }, [csvStudents, students]);
+
   const subjectNamesList = useMemo(() => {
     const set = new Set<string>();
     for (const sub of subjects) set.add(sub.name);
-    for (const st of students) if (st.subject) set.add(st.subject);
+    for (const st of effectiveStudents) if (st.subject) set.add(st.subject);
     return Array.from(set).sort();
-  }, [subjects, students]);
+  }, [subjects, effectiveStudents]);
+
+  const allBatchNamesList = useMemo(() => {
+    const set = new Set<string>();
+    for (const b of batches) if (b.name) set.add(b.name);
+    for (const st of effectiveStudents) if (st.batch_name) set.add(st.batch_name);
+    return Array.from(set).sort();
+  }, [batches, effectiveStudents]);
 
   const filteredStudentAccounts = useMemo(() => {
     const q = studentNameSearch.trim().toLowerCase();
     return studentAccounts.filter((p) => {
-      const matchesName =
-        !q ||
-        (p.full_name || "").toLowerCase().includes(q) ||
-        (p.student_code || "").toLowerCase().includes(q) ||
-        p.email.toLowerCase().includes(q);
-      const matchesBatch =
-        studentBatchFilter === "ALL" ||
-        (p.batch_name || "") === studentBatchFilter;
-      if (!matchesName || !matchesBatch) return false;
-      if (studentSubjectFilter === "ALL") return true;
-      const stuRecord = students.find(
+      const stuRecord = effectiveStudents.find(
         (s) =>
           s.id.toUpperCase() === (p.student_code || "").toUpperCase() ||
           (s.student_email || "").toLowerCase() === p.email.toLowerCase(),
       );
+      const effectiveCode = (p.student_code || stuRecord?.id || "").toUpperCase();
+      const effectiveBatch = p.batch_name || stuRecord?.batch_name || "";
+      const matchesName =
+        !q ||
+        (p.full_name || "").toLowerCase().includes(q) ||
+        effectiveCode.toLowerCase().includes(q) ||
+        p.email.toLowerCase().includes(q) ||
+        (stuRecord?.subject || "").toLowerCase().includes(q);
+      const matchesBatch =
+        studentBatchFilter === "ALL" || effectiveBatch === studentBatchFilter;
+      if (!matchesName || !matchesBatch) return false;
+      if (studentSubjectFilter === "ALL") return true;
       if (stuRecord) return stuRecord.subject === studentSubjectFilter;
       return subjects.some(
         (sub) =>
           sub.name === studentSubjectFilter &&
-          sub.batch_name === (p.batch_name || ""),
+          sub.batch_name === effectiveBatch,
       );
     });
   }, [
@@ -916,14 +941,89 @@ export default function AdminSuitePage() {
     studentNameSearch,
     studentBatchFilter,
     studentSubjectFilter,
-    students,
+    effectiveStudents,
     subjects,
   ]);
 
-  const effectiveStudents = useMemo(
-    () => (csvStudents && csvStudents.length > 0 ? csvStudents : students),
-    [csvStudents, students],
-  );
+  const studentManagementRows = useMemo(() => {
+    const rows: {
+      key: string;
+      studentId: string;
+      name: string;
+      batch: string;
+      subject: string;
+      badge?: string;
+      profile?: ProfileRow;
+      record?: StudentRow;
+    }[] = [];
+    const seenIds = new Set<string>();
+    const seenEmails = new Set<string>();
+
+    for (const p of filteredStudentAccounts) {
+      const code = (p.student_code || "").trim().toUpperCase();
+      const stuRow = effectiveStudents.find(
+        (s) =>
+          (code && s.id.trim().toUpperCase() === code) ||
+          (s.student_email || "").toLowerCase() === p.email.toLowerCase(),
+      );
+      const displayId = code || stuRow?.id || "-";
+      const displayBatch = p.batch_name || stuRow?.batch_name || "-";
+      const displaySubject = stuRow?.subject || "-";
+      if (displayId !== "-") seenIds.add(displayId.toUpperCase());
+      seenEmails.add(p.email.toLowerCase());
+      rows.push({
+        key: `profile-${p.id}`,
+        studentId: displayId,
+        name: p.full_name || p.email,
+        batch: displayBatch,
+        subject: displaySubject,
+        profile: p,
+        record: stuRow,
+      });
+    }
+
+    const q = studentNameSearch.trim().toLowerCase();
+    for (const s of effectiveStudents) {
+      const sid = s.id.trim().toUpperCase();
+      const semail = (s.student_email || "").toLowerCase();
+      if (seenIds.has(sid) || (semail && seenEmails.has(semail))) continue;
+      const resolvedName = resolveStudentName(s);
+      const matchesName =
+        !q ||
+        sid.toLowerCase().includes(q) ||
+        resolvedName.toLowerCase().includes(q) ||
+        s.batch_name.toLowerCase().includes(q) ||
+        s.subject.toLowerCase().includes(q) ||
+        semail.includes(q);
+      const matchesBatch =
+        studentBatchFilter === "ALL" || s.batch_name === studentBatchFilter;
+      const matchesSubject =
+        studentSubjectFilter === "ALL" || s.subject === studentSubjectFilter;
+      if (!matchesName || !matchesBatch || !matchesSubject) continue;
+      rows.push({
+        key: `record-${sid}`,
+        studentId: sid,
+        name: resolvedName,
+        batch: s.batch_name || "-",
+        subject: s.subject || "-",
+        badge: csvStudents?.some((c) => c.id.toUpperCase() === sid)
+          ? "CSV"
+          : undefined,
+        record: s,
+      });
+    }
+
+    return rows;
+  }, [
+    filteredStudentAccounts,
+    effectiveStudents,
+    csvStudents,
+    studentNameSearch,
+    studentBatchFilter,
+    studentSubjectFilter,
+    profileByEmail,
+    profileByCode,
+  ]);
 
   const analyzedStudents = useMemo(
     () => effectiveStudents.map((s) => classifyStudent(s, rules)),
@@ -1092,7 +1192,25 @@ export default function AdminSuitePage() {
       .from("students")
       .delete()
       .eq("id", studentId);
-    if (sErr) return notify(sErr.message);
+    if (sErr) notify(sErr.message);
+    if (csvStudents && csvStudents.length > 0) {
+      const next = csvStudents.filter(
+        (r) => r.id.toUpperCase() !== studentId.toUpperCase(),
+      );
+      setCsvStudents(next.length > 0 ? next : null);
+      try {
+        if (next.length > 0) {
+          window.localStorage.setItem(
+            "stride_quick_csv_v1",
+            JSON.stringify({ fileName: csvFileName, rows: next }),
+          );
+        } else {
+          window.localStorage.removeItem("stride_quick_csv_v1");
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
     if (email) {
       await supabase.from("profiles").delete().eq("email", email.toLowerCase());
     }
@@ -1140,31 +1258,83 @@ export default function AdminSuitePage() {
       const json = await res.json();
       if (!res.ok) return notify(json.error || "Failed to create account");
 
+      const createdUserId: string | undefined = json.user?.id;
+      const profileUpdate = {
+        role: accRole,
+        full_name: accName.trim(),
+        batch_name: accRole === "student" ? accBatch || null : null,
+        student_code: accRole === "student" ? code || null : null,
+      };
+
+      // Guarantee profile holds role, full_name, student_code & batch_name
+      // (covers Supabase triggers that default role to "student" or leave nulls)
+      const { error: profErr, data: profUpdated } = await supabase
+        .from("profiles")
+        .update(profileUpdate)
+        .eq("email", cleanEmail)
+        .select("id");
+
+      if ((profErr || !profUpdated || profUpdated.length === 0) && createdUserId) {
+        await supabase
+          .from("profiles")
+          .upsert(
+            {
+              id: createdUserId,
+              email: cleanEmail,
+              ...profileUpdate,
+            },
+            { onConflict: "id" },
+          );
+      }
+
       if (accRole === "student" && code) {
-        await supabase.from("students").upsert(
-          {
-            id: code,
-            subject: subjects[0]?.name || "General",
-            batch_name: accBatch || "General",
-            student_email: cleanEmail,
-            attendance: 0,
-            test1: 0,
-            test2: 0,
-            test3: 0,
-            assignments: 0,
-            status: "Unassigned",
-          },
-          { onConflict: "id" },
-        );
+        const newRecord: StudentRow = {
+          id: code,
+          subject: subjects[0]?.name || "General",
+          batch_name: accBatch || "General",
+          student_email: cleanEmail,
+          attendance: 0,
+          test1: 0,
+          test2: 0,
+          test3: 0,
+          assignments: 0,
+          status: "Unassigned",
+        };
+        const { error: stuErr } = await supabase
+          .from("students")
+          .upsert(newRecord, { onConflict: "id" });
+        if (stuErr) {
+          notify(`Account created, but student record error: ${stuErr.message}`);
+        }
+        if (csvStudents && csvStudents.length > 0) {
+          const next = [
+            ...csvStudents.filter((r) => r.id.toUpperCase() !== code),
+            newRecord,
+          ];
+          setCsvStudents(next);
+          try {
+            window.localStorage.setItem(
+              "stride_quick_csv_v1",
+              JSON.stringify({ fileName: csvFileName, rows: next }),
+            );
+          } catch {
+            // Ignore storage errors
+          }
+        }
       }
 
       await logAudit("CREATE_USER", `${accRole}:${cleanEmail}`);
+      const createdName = accName.trim();
       setAccName("");
       setAccEmail("");
       setAccPassword("");
       setAccBatch("");
       setAccCode("");
-      notify("Account created");
+      notify(
+        accRole === "faculty"
+          ? `Faculty account created: ${createdName}`
+          : `Student account created: ${createdName}`,
+      );
       await loadAll();
     } finally {
       setSubmitting(false);
@@ -1241,6 +1411,43 @@ export default function AdminSuitePage() {
               uniqueBatches.map((name) => ({ name })),
               { onConflict: "name" },
             );
+        }
+
+        // Ensure subjects exist in Supabase so Subjects count & filters update
+        const subjectPairs = new Map<
+          string,
+          { name: string; batch_name: string }
+        >();
+        for (const r of records) {
+          const key = `${r.batch_name.toUpperCase()}::${r.subject.toLowerCase()}`;
+          if (!subjectPairs.has(key)) {
+            subjectPairs.set(key, {
+              name: r.subject,
+              batch_name: r.batch_name,
+            });
+          }
+        }
+        if (subjectPairs.size > 0) {
+          const { data: existingSubs } = await supabase
+            .from("subjects")
+            .select("name, batch_name");
+          const existingSubKeys = new Set(
+            (existingSubs || []).map(
+              (s) =>
+                `${String(s.batch_name || "").toUpperCase()}::${String(s.name || "").toLowerCase()}`,
+            ),
+          );
+          const missingSubs = Array.from(subjectPairs.entries())
+            .filter(([k]) => !existingSubKeys.has(k))
+            .map(([, v]) => ({
+              name: v.name,
+              batch_name: v.batch_name,
+              faculty_email: "faculty@zentech.in",
+              faculty_name: "Assigned Faculty",
+            }));
+          if (missingSubs.length > 0) {
+            await supabase.from("subjects").insert(missingSubs);
+          }
         }
 
         const payload = records.map((r) => ({
@@ -2453,7 +2660,7 @@ export default function AdminSuitePage() {
             renderModuleShell({
               formTitle: "Create Student Account",
               countLabel: "Filtered Students",
-              countValue: filteredStudentAccounts.length,
+              countValue: studentManagementRows.length,
               countAccent: "text-emerald-400",
               formBody: (
                 <>
@@ -2576,9 +2783,9 @@ export default function AdminSuitePage() {
                     className={`px-3 py-2 rounded-lg border ${t.input}`}
                   >
                     <option value="ALL">All Batches</option>
-                    {batches.map((b) => (
-                      <option key={b.id} value={b.name}>
-                        {b.name}
+                    {allBatchNamesList.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
                       </option>
                     ))}
                   </select>
@@ -2603,36 +2810,39 @@ export default function AdminSuitePage() {
                 "Subject",
                 "Delete",
               ],
-              tableRows: filteredStudentAccounts.map((p) => {
-                const code = (p.student_code || "").toUpperCase();
-                const stuRow = effectiveStudents.find(
-                  (s) =>
-                    s.id.toUpperCase() === code ||
-                    (s.student_email || "").toLowerCase() ===
-                      p.email.toLowerCase(),
-                );
-                return (
-                  <tr key={p.id}>
-                    <td className="p-3 font-semibold">
-                      {code || stuRow?.id || "-"}
-                    </td>
-                    <td className="p-3">{p.full_name || p.email}</td>
-                    <td className="p-3">
-                      {p.batch_name || stuRow?.batch_name || "-"}
-                    </td>
-                    <td className="p-3">{stuRow?.subject || "-"}</td>
-                    <td className="p-3">
-                      <button
-                        type="button"
-                        onClick={() => deleteProfileAccount(p)}
-                        className="text-[#E5252A] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Delete
-                      </button>
-                    </td>
-                  </tr>
-                );
-              }),
+              tableRows: studentManagementRows.map((row) => (
+                <tr key={row.key}>
+                  <td className="p-3 font-semibold">
+                    <span>{row.studentId}</span>
+                    {row.badge && (
+                      <span className="ml-2 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px] font-semibold">
+                        {row.badge}
+                      </span>
+                    )}
+                  </td>
+                  <td className="p-3">{row.name}</td>
+                  <td className="p-3">{row.batch}</td>
+                  <td className="p-3">{row.subject}</td>
+                  <td className="p-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (row.profile) {
+                          deleteProfileAccount(row.profile);
+                        } else if (row.record) {
+                          deleteStudentRecord(
+                            row.record.id,
+                            row.record.student_email,
+                          );
+                        }
+                      }}
+                      className="text-[#E5252A] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete
+                    </button>
+                  </td>
+                </tr>
+              )),
             })}
 
           {activeModule === "teachers" &&
@@ -2658,7 +2868,7 @@ export default function AdminSuitePage() {
                     type="email"
                     value={accEmail}
                     onChange={(e) => setAccEmail(e.target.value)}
-                    placeholder="faculty@zentech.in"
+                    placeholder="prof.name@zentech.in"
                     className={`px-3 py-2 rounded-lg border ${t.input}`}
                   />
                   <input
