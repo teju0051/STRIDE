@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -295,8 +295,48 @@ export default function StudentDashboardPage() {
 
   const [isDark, setIsDark] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [activeModule, setActiveModule] =
+  const [activeModule, setActiveModuleState] =
     useState<StudentModuleKey>("overview");
+
+  const validModuleKeys = useMemo(
+    () => new Set<StudentModuleKey>(NAV_ITEMS.map((i) => i.key)),
+    [],
+  );
+
+  const setActiveModule = useCallback((next: StudentModuleKey) => {
+    setActiveModuleState(next);
+    if (typeof window !== "undefined") {
+      const nextHash = `#${next}`;
+      if (window.location.hash !== nextHash) {
+        window.history.pushState({ module: next }, "", nextHash);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncFromHash = () => {
+      const raw = window.location.hash.replace(/^#/, "") as StudentModuleKey;
+      const target: StudentModuleKey = validModuleKeys.has(raw)
+        ? raw
+        : "overview";
+      setActiveModuleState(target);
+    };
+
+    const initialRaw = window.location.hash.replace(/^#/, "") as StudentModuleKey;
+    if (validModuleKeys.has(initialRaw)) {
+      setActiveModuleState(initialRaw);
+    } else {
+      window.history.replaceState({ module: "overview" }, "", "#overview");
+    }
+
+    window.addEventListener("popstate", syncFromHash);
+    window.addEventListener("hashchange", syncFromHash);
+    return () => {
+      window.removeEventListener("popstate", syncFromHash);
+      window.removeEventListener("hashchange", syncFromHash);
+    };
+  }, [validModuleKeys]);
   const [chartAnimKey, setChartAnimKey] = useState(1);
 
   const [record, setRecord] = useState<StudentRow | null>(null);
