@@ -1,0 +1,11 @@
+student_id,student_name,email,default_password,batch_name,subject,attendance,test1,test2,test3,assignments
+STU-201,Aarav Sharma,aarav.sharma@zentech.in,Student@121,CS-101,Data Structures,56,72,58,41,47
+STU-202,Riya Kadam,riya.kadam@zentech.in,Student@121,CS-101,Database Systems,71,69,63,58,69
+STU-203,Priya Mehta,priya.mehta@zentech.in,Student@121,CS-102,Operating Systems,92,81,84,86,95
+STU-204,Siddhant Patil,siddhant.patil@zentech.in,Student@121,DS-201,Machine Learning,62,68,57,48,54
+STU-205,Sanya Patil,sanya.patil@zentech.in,Student@121,DS-201,Math & Algorithms,79,70,72,73,82
+STU-206,Tanvi Mehta,tanvi.mehta@zentech.in,Student@121,CS-102,Data Structures,88,78,80,84,90
+STU-207,Pranav Gupta,pranav.gupta@zentech.in,Student@121,CS-101,Operating Systems,64,74,61,49,58
+STU-208,Ananya Kulkarni,ananya.kulkarni@zentech.in,Student@121,CS-102,Database Systems,73,70,66,60,72
+STU-209,Kabir Joshi,kabir.joshi@zentech.in,Student@121,DS-201,Math & Algorithms,85,79,82,81,88
+STU-210,Neha Desai,neha.desai@zentech.in,Student@121,CS-101,Machine Learning,59,75,62,44,52
