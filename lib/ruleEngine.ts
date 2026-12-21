@@ -1,123 +1,146 @@
-import {
-  StudentRecord,
-  RuleConfig,
-  ClassifiedStudent,
-  SupportPriority,
-} from "@/types";
+export type SupportPriority = "High" | "Moderate" | "Low";
+
+export interface RuleConfig {
+  highAttendanceBelow: number;
+  highMarksBelow: number;
+  highAssignmentsBelow: number;
+  modAttendanceBelow: number;
+  modMarksBelow: number;
+  modAssignmentsBelow: number;
+  dropAlertPoints: number;
+}
 
 export const DEFAULT_RULES: RuleConfig = {
-  highAttendanceCutoff: 65,
-  highMarksCutoff: 45,
-  highAssignmentCutoff: 50,
-  moderateAttendanceCutoff: 75,
-  moderateMarksCutoff: 60,
-  moderateAssignmentCutoff: 75,
-  flagDecliningTrend: true,
-  declineDropThreshold: 15,
-  version: "v2.4",
-  updatedAt: "Just now",
-  updatedBy: "System Admin",
+  highAttendanceBelow: 65,
+  highMarksBelow: 50,
+  highAssignmentsBelow: 60,
+  modAttendanceBelow: 75,
+  modMarksBelow: 65,
+  modAssignmentsBelow: 75,
+  dropAlertPoints: 10,
 };
 
-export function evaluateDecliningTrend(tests: [number, number, number]): {
+export interface StudentMetricInput {
+  id: string;
+  subject?: string;
+  batch_name?: string;
+  student_email?: string | null;
+  attendance: number;
+  test1: number;
+  test2: number;
+  test3: number;
+  assignments: number;
+  status?: string;
+}
+
+export interface ClassifiedStudent extends StudentMetricInput {
+  priority: SupportPriority;
+  reason: string;
+  summaryReason?: string;
+  mentoringAction: string;
   isDeclining: boolean;
-  delta: number;
-} {
-  const [t1, t2, t3] = tests;
-  const delta = t3 - t1;
-  const strictlyDropping = t2 < t1 && t3 < t2;
-  const sharpDrop = delta <= -15 && t3 < t2;
+  scoreDrop: number;
+}
+
+function clampPct(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(100, Math.max(0, value));
+}
+
+export function normalizeRules(
+  partial?: Partial<RuleConfig> | null,
+): RuleConfig {
   return {
-    isDeclining: strictlyDropping || sharpDrop,
-    delta,
+    highAttendanceBelow:
+      partial?.highAttendanceBelow ?? DEFAULT_RULES.highAttendanceBelow,
+    highMarksBelow: partial?.highMarksBelow ?? DEFAULT_RULES.highMarksBelow,
+    highAssignmentsBelow:
+      partial?.highAssignmentsBelow ?? DEFAULT_RULES.highAssignmentsBelow,
+    modAttendanceBelow:
+      partial?.modAttendanceBelow ?? DEFAULT_RULES.modAttendanceBelow,
+    modMarksBelow: partial?.modMarksBelow ?? DEFAULT_RULES.modMarksBelow,
+    modAssignmentsBelow:
+      partial?.modAssignmentsBelow ?? DEFAULT_RULES.modAssignmentsBelow,
+    dropAlertPoints: partial?.dropAlertPoints ?? DEFAULT_RULES.dropAlertPoints,
   };
 }
 
 export function classifyStudent(
-  student: StudentRecord,
-  rules: RuleConfig,
+  student: StudentMetricInput,
+  rawRules?: Partial<RuleConfig> | null,
 ): ClassifiedStudent {
-  const reasons: string[] = [];
-  const { isDeclining, delta } = evaluateDecliningTrend(student.recentTests);
+  const rules = normalizeRules(rawRules);
 
-  const lowAttHigh = student.attendance < rules.highAttendanceCutoff;
-  const lowMarksHigh = student.examMarks < rules.highMarksCutoff;
-  const lowAssignHigh =
-    student.assignmentCompletion < rules.highAssignmentCutoff;
+  const attendance = clampPct(student.attendance);
+  const test1 = clampPct(student.test1);
+  const test2 = clampPct(student.test2);
+  const test3 = clampPct(student.test3);
+  const assignments = clampPct(student.assignments);
 
-  const lowAttMod = student.attendance < rules.moderateAttendanceCutoff;
-  const lowMarksMod = student.examMarks < rules.moderateMarksCutoff;
-  const lowAssignMod =
-    student.assignmentCompletion < rules.moderateAssignmentCutoff;
+  const hasHomework = assignments > 0;
+  const scoreDrop = test2 > 0 ? Math.max(0, test2 - test3) : 0;
+  const isDeclining = scoreDrop >= rules.dropAlertPoints;
 
-  if (lowAttHigh) {
-    reasons.push(
-      `Attendance ${student.attendance}% < ${rules.highAttendanceCutoff}%`,
-    );
-  }
-  if (lowMarksHigh) {
-    reasons.push(
-      `Exam marks ${student.examMarks}% < ${rules.highMarksCutoff}%`,
-    );
-  }
-  if (lowAssignHigh) {
-    reasons.push(
-      `Assignments ${student.assignmentCompletion}% < ${rules.highAssignmentCutoff}%`,
-    );
-  }
+  const isHigh =
+    attendance < rules.highAttendanceBelow ||
+    test3 < rules.highMarksBelow ||
+    (hasHomework && assignments < rules.highAssignmentsBelow);
 
-  const trendFlagged = rules.flagDecliningTrend && isDeclining;
-  if (trendFlagged) {
-    reasons.push(`Declining 3-test trend (${delta}%)`);
-  }
+  const isModerate =
+    !isHigh &&
+    (attendance < rules.modAttendanceBelow ||
+      test3 < rules.modMarksBelow ||
+      (hasHomework && assignments < rules.modAssignmentsBelow) ||
+      isDeclining);
 
-  let priority: SupportPriority = "Low";
+  const priority: SupportPriority = isHigh
+    ? "High"
+    : isModerate
+      ? "Moderate"
+      : "Low";
 
-  if (lowAttHigh || lowMarksHigh || (lowAssignHigh && trendFlagged)) {
-    priority = "High";
-  } else if (lowAttMod || lowMarksMod || lowAssignMod || trendFlagged) {
-    priority = "Moderate";
-    if (reasons.length === 0) {
-      reasons.push("Borderline metrics requiring check-in");
+  let reason = "All metrics on track";
+  let mentoringAction =
+    "Maintain current study pace; no extra intervention required.";
+
+  if (isHigh) {
+    if (attendance < rules.highAttendanceBelow) {
+      reason = `Attendance ${attendance}% < ${rules.highAttendanceBelow}%`;
+    } else if (test3 < rules.highMarksBelow) {
+      reason = `Marks ${test3}% < ${rules.highMarksBelow}%`;
+    } else {
+      reason = `Homework ${assignments}% < ${rules.highAssignmentsBelow}%`;
     }
-  } else {
-    reasons.push("Meeting attendance, marks & assignment benchmarks");
+    mentoringAction =
+      "Schedule 1-on-1 faculty mentoring within 48 hours and assign a 2-week recovery plan.";
+  } else if (isModerate) {
+    reason = isDeclining
+      ? `Dropped ${scoreDrop}% (T2→T3)`
+      : `Watch (${attendance}% att / ${test3}% marks)`;
+    mentoringAction =
+      "Pair with a peer study group and monitor attendance before the next test.";
   }
-
-  // Transparent 0-100 risk index (decision-support indicator only)
-  const attDeficit = Math.max(0, 85 - student.attendance) * 0.4;
-  const marksDeficit = Math.max(0, 75 - student.examMarks) * 0.45;
-  const assignDeficit = Math.max(0, 85 - student.assignmentCompletion) * 0.25;
-  const trendPenalty = trendFlagged ? 15 : 0;
-  const riskScore = Math.min(
-    100,
-    Math.round(attDeficit + marksDeficit + assignDeficit + trendPenalty),
-  );
-
-  const weakestSubject = [...student.subjects].sort(
-    (a, b) => a.marks - b.marks,
-  )[0];
-  const suggestedAction =
-    priority === "High"
-      ? `Schedule 1-on-1 faculty advising & peer tutoring for ${weakestSubject?.name ?? "core subjects"}; review attendance barriers.`
-      : priority === "Moderate"
-        ? `Assign targeted practice set for ${weakestSubject?.name ?? "key modules"} and re-check in 2 weeks.`
-        : "Maintain current study cadence; invite to optional peer-mentor circle.";
 
   return {
     ...student,
+    attendance,
+    test1,
+    test2,
+    test3,
+    assignments,
     priority,
-    riskScore,
-    decliningTrend: trendFlagged,
-    trendDelta: delta,
-    reasons,
-    suggestedAction,
+    reason,
+    summaryReason: reason,
+    mentoringAction,
+    isDeclining,
+    scoreDrop,
   };
 }
 
-export function classifyAllStudents(
-  students: StudentRecord[],
-  rules: RuleConfig,
+export function classifyStudents(
+  students: StudentMetricInput[],
+  rawRules?: Partial<RuleConfig> | null,
 ): ClassifiedStudent[] {
-  return students.map((s) => classifyStudent(s, rules));
+  const rules = normalizeRules(rawRules);
+  return students.map((student) => classifyStudent(student, rules));
 }

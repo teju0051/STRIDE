@@ -1,8 +1,13 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+
 const STRIDE_LOGO_URL =
   "https://www.image2url.com/r2/default/images/1797866749924-3fac2003-f19b-4fb4-bbb7-11cb3458ed14.png";
 
-function StrideBrandLogo({ collapsed }: { collapsed: boolean }) {
-  const [imgFailed, setImgFailed] = React.useState(false);
+export function StrideLogo({ collapsed = false }: { collapsed?: boolean }) {
+  const [imgFailed, setImgFailed] = useState(false);
 
   return (
     <Link href="/" className="flex items-center gap-2.5 min-w-0">
@@ -18,10 +23,12 @@ function StrideBrandLogo({ collapsed }: { collapsed: boolean }) {
           }
         />
       ) : (
-        <div className="w-8 h-8 rounded-lg bg-[#E5252A] text-white flex items-center justify-center font-black text-xs shrink-0">
+        <div className="w-8 h-8 rounded-lg bg-[#E5252A] text-white flex items-center justify-center font-black text-xs shrink-0 shadow-[0_0_16px_rgba(229,37,42,0.45)]">
           S
         </div>
       )}
     </Link>
   );
 }
+
+export default StrideLogo;
