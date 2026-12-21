@@ -3253,7 +3253,9 @@ export default function AdminSuitePage() {
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    const stu = students.find((s) => s.id === examStudentId);
+                    const stu = effectiveStudents.find(
+                      (s) => s.id === examStudentId,
+                    );
                     if (!stu) return notify("Select a student");
                     const chosenSub = examSubjectName || stu.subject;
                     const marks = Math.min(
@@ -3287,7 +3289,7 @@ export default function AdminSuitePage() {
                     className={`px-3 py-2 rounded-lg border ${t.input}`}
                   >
                     <option value="">Student</option>
-                    {students.map((s) => (
+                    {effectiveStudents.map((s) => (
                       <option key={s.id} value={s.id}>
                         {resolveStudentName(s)} ({s.id})
                       </option>
@@ -3300,11 +3302,24 @@ export default function AdminSuitePage() {
                     className={`px-3 py-2 rounded-lg border ${t.input}`}
                   >
                     <option value="">Select Subject / Exam</option>
-                    {subjects.map((sub) => (
-                      <option key={sub.id} value={sub.name}>
-                        {sub.name} · {sub.batch_name}
-                      </option>
-                    ))}
+                    {(subjectNamesList.length > 0
+                      ? subjectNamesList
+                      : [
+                          "General",
+                          "Data Structures",
+                          "Database Systems",
+                          "Operating Systems",
+                          "Machine Learning",
+                          "Math & Algorithms",
+                        ]
+                    ).map((subName) => {
+                      const meta = subjects.find((s) => s.name === subName);
+                      return (
+                        <option key={subName} value={subName}>
+                          {meta ? `${subName} · ${meta.batch_name}` : subName}
+                        </option>
+                      );
+                    })}
                   </select>
                   <input
                     required
