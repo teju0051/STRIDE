@@ -1,0 +1,617 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — STRIDE Student Academic Support & Performance Analysis System
+// ===============================================================
+//
+// Authority Model:
+//   - Role and account status are sourced strictly from /users/{request.auth.uid}
+//     (never from client-supplied request.resource.data).
+//   - Only users with status == "active" may exercise role privileges.
+//   - Initial admin account(s) MUST be bootstrapped out-of-band via Firebase
+//     Console or Firebase Admin SDK (no client-side self-elevation path exists).
+//
+// Timestamp / Date Convention:
+//   - Prefer Firestore Timestamp (serverTimestamp()) for all date/time fields.
+//   - Bounded non-empty strings (<= 64 chars) are also accepted for display/ISO
+//     compatibility with existing client models (e.g. "Dec 18, 2026", "Just now").
+//   - Timestamps cannot be set more than 5 minutes in the future.
+//
+// Query Alignment Notes (required client where() clauses for list queries):
+//   - users (faculty):            where('role', 'in', ['student', 'faculty'])
+//                                 or where('role', '==', 'student'|'faculty')
+//   - students (student):         direct get by own studentId (or where('id', '==', studentId))
+//   - academicRecords (student):  where('studentId', '==', user.studentId)
+//   - mentoringRecords (student): where('studentId', '==', user.studentId)
+//   - notifications (owner):      where('userId', '==', request.auth.uid)
+//   - notifications (faculty):    where('studentId', '==', studentId)
+//                                 [and where('createdBy', '==', request.auth.uid) if populated]
+//
+// Collections:
+//
+// 1. Collection: users
+//    Document ID: {uid} (Firebase Auth UID)
+//    Fields:
+//      - uid: string (required, immutable, must equal doc ID)
+//      - name: string (required, 1..120 chars)
+//      - email: string (required, valid email, 3..254 chars)
+//      - role: string enum ['student', 'faculty', 'admin'] (required)
+//      - status: string enum ['active', 'inactive'] (required)
+//      - studentId: string (optional, 1..64 chars; admin-assigned only, never self-set)
+//      - facultyId: string (optional, 1..64 chars; admin-assigned only)
+//      - cohort: string (optional, 0..64 chars)
+//      - assignedSubjects: list<string> (optional, <= 50 items, each 1..64 chars; admin-assigned only)
+//      - department: string (optional, 0..120 chars)
+//      - createdAt: timestamp | string (required, immutable)
+//
+// 2. Collection: students
+//    Document ID: {studentId}
+//    Fields:
+//      - id: string (required, immutable, must equal doc ID, 1..64 chars)
+//      - cohort: string (required, 1..64 chars)
+//      - attendance: number (required, 0..100)
+//      - examMarks: number (required, 0..100)
+//      - assignmentCompletion: number (required, 0..100)
+//      - recentTests: list<number> (required, length 3, each 0..100)
+//      - subjects: list<map> (required, <= 30 items; { code, name, attendance, marks, assignments })
+//      - updatedAt: timestamp | string (required)
+//      - updatedBy: string (required, 1..128 chars)
+//
+// 3. Collection: academicRecords
+//    Document ID: {recordId}
+//    Fields:
+//      - studentId: string (required, immutable, 1..64 chars)
+//      - subject: string (required, 1..120 chars)
+//      - examinationMarks: number (required, 0..100)
+//      - attendance: number (required, 0..100)
+//      - assignmentCompletion: number (required, 0..100)
+//      - updatedAt: timestamp | string (required)
+//      - uploadedBy: string (required, 1..128 chars)
+//
+// 4. Collection: mentoringRecords
+//    Document ID: {recordId}
+//    Fields:
+//      - studentId: string (required, immutable, 1..64 chars)
+//      - facultyUid: string (required, immutable, 1..128 chars; must equal auth.uid on faculty create)
+//      - facultyName: string (required, 1..120 chars)
+//      - date: timestamp | string (required)
+//      - concern: string (required, 1..2000 chars)
+//      - suggestedAction: string (required, 1..2000 chars)
+//      - status: string enum ['Pending', 'In Progress', 'Resolved'] (required)
+//      - createdAt: timestamp | string (required, immutable)
+//
+// 5. Collection: datasets
+//    Document ID: {datasetId}
+//    Fields:
+//      - filename: string (required, 1..255 chars)
+//      - uploadedBy: string (required, immutable, 1..128 chars; must equal auth.uid on create)
+//      - uploaderName: string (required, 1..120 chars)
+//      - rowCount: int (required, 0..1000000)
+//      - validCount: int (required, 0..rowCount)
+//      - errorCount: int (required, 0..rowCount; validCount + errorCount <= rowCount)
+//      - uploadedAt: timestamp | string (required, immutable)
+//
+// 6. Collection: notifications
+//    Document ID: {notifId}
+//    Fields:
+//      - userId: string (required, immutable, 1..128 chars)
+//      - studentId: string (optional, 1..64 chars)
+//      - title: string (required, 1..200 chars)
+//      - message: string (required, 1..2000 chars)
+//      - category: string (required, 1..64 chars)
+//      - read: bool (required; ONLY field updatable by owner)
+//      - createdAt: timestamp | string (required, immutable)
+//      - createdBy: string (optional, immutable, 1..128 chars; enables strict per-faculty read scoping)
+//
+// 7. Collection: ruleConfig
+//    Document ID: {docId}
+//    Fields:
+//      - highAttendanceCutoff: number (required, 0..100, <= moderateAttendanceCutoff)
+//      - highMarksCutoff: number (required, 0..100, <= moderateMarksCutoff)
+//      - highAssignmentCutoff: number (required, 0..100, <= moderateAssignmentCutoff)
+//      - moderateAttendanceCutoff: number (required, 0..100)
+//      - moderateMarksCutoff: number (required, 0..100)
+//      - moderateAssignmentCutoff: number (required, 0..100)
+//      - flagDecliningTrend: bool (required)
+//      - declineDropThreshold: number (required, 0..100)
+//      - version: string (required, 1..32 chars)
+//      - updatedAt: timestamp | string (required)
+//      - updatedBy: string (required, 1..128 chars)
+//
+// 8. Collection: activityLogs (immutable append-only audit log)
+//    Document ID: {logId}
+//    Fields:
+//      - actorUid: string (required, must equal auth.uid, 1..128 chars)
+//      - actorName: string (required, 1..120 chars)
+//      - actorRole: string enum ['student', 'faculty', 'admin'] (required, must match userDoc().role)
+//      - action: string (required, 1..120 chars)
+//      - details: string (required, 1..2000 chars)
+//      - target: string (optional, 1..256 chars)
+//      - createdAt: timestamp | string (required)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions — Auth & RBAC
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAuthenticated() {
+      return isSignedIn();
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isDocOwner() {
+      return isSignedIn() && request.auth.uid == resource.data.uid;
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath());
+    }
+
+    // Firestore caches get()/exists() on the same path per rule evaluation.
+    function userDoc() {
+      return get(userDocPath()).data;
+    }
+
+    function isActive() {
+      return hasUserDoc() && userDoc().status == 'active';
+    }
+
+    function hasRole(role) {
+      return hasUserDoc() && userDoc().role == role;
+    }
+
+    function isActiveRole(role) {
+      return isActive() && userDoc().role == role;
+    }
+
+    function isActiveAdmin() {
+      return isActiveRole('admin');
+    }
+
+    function isActiveFaculty() {
+      return isActiveRole('faculty');
+    }
+
+    function isActiveStaff() {
+      return isActive() && userDoc().role in ['admin', 'faculty'];
+    }
+
+    function isStudentSelf(studentId) {
+      return isActiveRole('student')
+        && ('studentId' in userDoc())
+        && userDoc().studentId is string
+        && userDoc().studentId == studentId;
+    }
+
+    // ===============================================================
+    // Helper Functions — Schema & Data Integrity
+    // ===============================================================
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 3
+        && email.size() <= 254
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidNumberInRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isPercentage(val) {
+      return isValidNumberInRange(val, 0, 100);
+    }
+
+    function isValidIntInRange(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isValidList(list, maxSize) {
+      return list is list && list.size() <= maxSize;
+    }
+
+    function isValidDateTimeValue(val) {
+      return (val is timestamp && val <= request.time + duration.value(5, 'm'))
+        || (val is string && val.size() > 0 && val.size() <= 64);
+    }
+
+    function isValidAssignedSubjects(subjects) {
+      return isValidList(subjects, 50)
+        && (subjects.size() == 0 || isValidString(subjects[0], 1, 64))
+        && (subjects.size() <= 1 || isValidString(subjects[subjects.size() - 1], 1, 64));
+    }
+
+    function isValidSubjectEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['code', 'name', 'attendance', 'marks', 'assignments'])
+        && entry.keys().hasOnly(['code', 'name', 'attendance', 'marks', 'assignments'])
+        && isValidString(entry.code, 1, 32)
+        && isValidString(entry.name, 1, 120)
+        && isPercentage(entry.attendance)
+        && isPercentage(entry.marks)
+        && isPercentage(entry.assignments);
+    }
+
+    function isValidMentoringStatusTransition(oldStatus, newStatus) {
+      return oldStatus == newStatus
+        || (oldStatus == 'Pending' && newStatus in ['In Progress', 'Resolved'])
+        || (oldStatus == 'In Progress' && newStatus in ['Pending', 'Resolved'])
+        || isActiveAdmin();
+    }
+
+    // ===============================================================
+    // Domain Validators (invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data, uid) {
+      return hasRequiredFields(['uid', 'name', 'email', 'role', 'status', 'createdAt'])
+        && hasOnlyAllowedFields([
+          'uid', 'name', 'email', 'role', 'status',
+          'studentId', 'facultyId', 'cohort', 'assignedSubjects',
+          'department', 'createdAt'
+        ])
+        && data.uid is string
+        && data.uid == uid
+        && isValidString(data.name, 1, 120)
+        && isValidEmail(data.email)
+        && data.role in ['student', 'faculty', 'admin']
+        && data.status in ['active', 'inactive']
+        && isValidOptionalString(data, 'studentId', 1, 64)
+        && isValidOptionalString(data, 'facultyId', 1, 64)
+        && isValidOptionalString(data, 'cohort', 0, 64)
+        && (!('assignedSubjects' in data) || isValidAssignedSubjects(data.assignedSubjects))
+        && isValidOptionalString(data, 'department', 0, 120)
+        && isValidDateTimeValue(data.createdAt);
+    }
+
+    function isValidStudent(data, studentId) {
+      return hasRequiredFields([
+          'id', 'cohort', 'attendance', 'examMarks', 'assignmentCompletion',
+          'recentTests', 'subjects', 'updatedAt', 'updatedBy'
+        ])
+        && hasOnlyAllowedFields([
+          'id', 'cohort', 'attendance', 'examMarks', 'assignmentCompletion',
+          'recentTests', 'subjects', 'updatedAt', 'updatedBy'
+        ])
+        && data.id is string
+        && data.id == studentId
+        && isValidString(data.id, 1, 64)
+        && isValidString(data.cohort, 1, 64)
+        && isPercentage(data.attendance)
+        && isPercentage(data.examMarks)
+        && isPercentage(data.assignmentCompletion)
+        && data.recentTests is list
+        && data.recentTests.size() == 3
+        && isPercentage(data.recentTests[0])
+        && isPercentage(data.recentTests[1])
+        && isPercentage(data.recentTests[2])
+        && isValidList(data.subjects, 30)
+        && (data.subjects.size() == 0 || isValidSubjectEntry(data.subjects[0]))
+        && (data.subjects.size() <= 1 || isValidSubjectEntry(data.subjects[data.subjects.size() - 1]))
+        && isValidDateTimeValue(data.updatedAt)
+        && isValidString(data.updatedBy, 1, 128);
+    }
+
+    function isValidAcademicRecord(data) {
+      return hasRequiredFields([
+          'studentId', 'subject', 'examinationMarks',
+          'attendance', 'assignmentCompletion', 'updatedAt', 'uploadedBy'
+        ])
+        && hasOnlyAllowedFields([
+          'studentId', 'subject', 'examinationMarks',
+          'attendance', 'assignmentCompletion', 'updatedAt', 'uploadedBy'
+        ])
+        && isValidString(data.studentId, 1, 64)
+        && isValidString(data.subject, 1, 120)
+        && isPercentage(data.examinationMarks)
+        && isPercentage(data.attendance)
+        && isPercentage(data.assignmentCompletion)
+        && isValidDateTimeValue(data.updatedAt)
+        && isValidString(data.uploadedBy, 1, 128);
+    }
+
+    function isValidMentoringRecord(data) {
+      return hasRequiredFields([
+          'studentId', 'facultyUid', 'facultyName', 'date',
+          'concern', 'suggestedAction', 'status', 'createdAt'
+        ])
+        && hasOnlyAllowedFields([
+          'studentId', 'facultyUid', 'facultyName', 'date',
+          'concern', 'suggestedAction', 'status', 'createdAt'
+        ])
+        && isValidString(data.studentId, 1, 64)
+        && isValidString(data.facultyUid, 1, 128)
+        && isValidString(data.facultyName, 1, 120)
+        && isValidDateTimeValue(data.date)
+        && isValidString(data.concern, 1, 2000)
+        && isValidString(data.suggestedAction, 1, 2000)
+        && data.status in ['Pending', 'In Progress', 'Resolved']
+        && isValidDateTimeValue(data.createdAt);
+    }
+
+    function isValidDataset(data) {
+      return hasRequiredFields([
+          'filename', 'uploadedBy', 'uploaderName',
+          'rowCount', 'validCount', 'errorCount', 'uploadedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'filename', 'uploadedBy', 'uploaderName',
+          'rowCount', 'validCount', 'errorCount', 'uploadedAt'
+        ])
+        && isValidString(data.filename, 1, 255)
+        && isValidString(data.uploadedBy, 1, 128)
+        && isValidString(data.uploaderName, 1, 120)
+        && isValidIntInRange(data.rowCount, 0, 1000000)
+        && isValidIntInRange(data.validCount, 0, data.rowCount)
+        && isValidIntInRange(data.errorCount, 0, data.rowCount)
+        && (data.validCount + data.errorCount <= data.rowCount)
+        && isValidDateTimeValue(data.uploadedAt);
+    }
+
+    function isValidNotification(data) {
+      return hasRequiredFields([
+          'userId', 'title', 'message', 'category', 'read', 'createdAt'
+        ])
+        && hasOnlyAllowedFields([
+          'userId', 'studentId', 'title', 'message',
+          'category', 'read', 'createdAt', 'createdBy'
+        ])
+        && isValidString(data.userId, 1, 128)
+        && isValidOptionalString(data, 'studentId', 1, 64)
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.message, 1, 2000)
+        && isValidString(data.category, 1, 64)
+        && data.read is bool
+        && isValidDateTimeValue(data.createdAt)
+        && isValidOptionalString(data, 'createdBy', 1, 128);
+    }
+
+    function isValidRuleConfig(data) {
+      return hasRequiredFields([
+          'highAttendanceCutoff', 'highMarksCutoff', 'highAssignmentCutoff',
+          'moderateAttendanceCutoff', 'moderateMarksCutoff', 'moderateAssignmentCutoff',
+          'flagDecliningTrend', 'declineDropThreshold',
+          'version', 'updatedAt', 'updatedBy'
+        ])
+        && hasOnlyAllowedFields([
+          'highAttendanceCutoff', 'highMarksCutoff', 'highAssignmentCutoff',
+          'moderateAttendanceCutoff', 'moderateMarksCutoff', 'moderateAssignmentCutoff',
+          'flagDecliningTrend', 'declineDropThreshold',
+          'version', 'updatedAt', 'updatedBy'
+        ])
+        && isPercentage(data.highAttendanceCutoff)
+        && isPercentage(data.highMarksCutoff)
+        && isPercentage(data.highAssignmentCutoff)
+        && isPercentage(data.moderateAttendanceCutoff)
+        && isPercentage(data.moderateMarksCutoff)
+        && isPercentage(data.moderateAssignmentCutoff)
+        && data.highAttendanceCutoff <= data.moderateAttendanceCutoff
+        && data.highMarksCutoff <= data.moderateMarksCutoff
+        && data.highAssignmentCutoff <= data.moderateAssignmentCutoff
+        && data.flagDecliningTrend is bool
+        && isPercentage(data.declineDropThreshold)
+        && isValidString(data.version, 1, 32)
+        && isValidDateTimeValue(data.updatedAt)
+        && isValidString(data.updatedBy, 1, 128);
+    }
+
+    function isValidActivityLog(data) {
+      return hasRequiredFields([
+          'actorUid', 'actorName', 'actorRole', 'action', 'details', 'createdAt'
+        ])
+        && hasOnlyAllowedFields([
+          'actorUid', 'actorName', 'actorRole', 'action', 'details', 'target', 'createdAt'
+        ])
+        && isValidString(data.actorUid, 1, 128)
+        && isValidString(data.actorName, 1, 120)
+        && data.actorRole in ['student', 'faculty', 'admin']
+        && isValidString(data.action, 1, 120)
+        && isValidString(data.details, 1, 2000)
+        && isValidOptionalString(data, 'target', 1, 256)
+        && isValidDateTimeValue(data.createdAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User profiles & RBAC directory
+    match /users/{uid} {
+      // Owner reads own profile; active admin reads all; active faculty reads student/faculty entries only.
+      allow read: if isOwner(uid)
+        || isActiveAdmin()
+        || (isActiveFaculty() && resource.data.role in ['student', 'faculty']);
+
+      // Self-registration restricted to active student with no privileged/linked fields.
+      // Admins may create any valid user document.
+      allow create: if isValidUser(request.resource.data, uid)
+        && (
+          isActiveAdmin()
+          || (
+            isOwner(uid)
+            && uidUnchanged()
+            && request.resource.data.role == 'student'
+            && request.resource.data.status == 'active'
+            && !('studentId' in request.resource.data)
+            && !('facultyId' in request.resource.data)
+            && !('assignedSubjects' in request.resource.data)
+            && (!('email' in request.auth.token) || request.resource.data.email.lower() == request.auth.token.email.lower())
+          )
+        );
+
+      // Admins can update user roles/status/assignments; active owners can only update safe profile fields.
+      allow update: if isValidUser(request.resource.data, uid)
+        && uidNotModified()
+        && areImmutableFieldsUnchanged(['uid', 'createdAt'])
+        && (
+          isActiveAdmin()
+          || (
+            isOwner(uid)
+            && resource.data.status == 'active'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'department'])
+          )
+        );
+
+      // Hard deletes denied; deactivate users via status == 'inactive'.
+      allow delete: if false;
+    }
+
+    // 2. Anonymized student academic summaries
+    match /students/{studentId} {
+      allow read: if isActiveStaff() || isStudentSelf(studentId);
+      allow create: if isActiveStaff() && isValidStudent(request.resource.data, studentId);
+      allow update: if isActiveStaff()
+        && isValidStudent(request.resource.data, studentId)
+        && areImmutableFieldsUnchanged(['id']);
+      allow delete: if isActiveAdmin();
+    }
+
+    // 3. Per-subject academic records
+    match /academicRecords/{recordId} {
+      allow read: if isActiveStaff() || isStudentSelf(resource.data.studentId);
+      allow create: if isActiveStaff() && isValidAcademicRecord(request.resource.data);
+      allow update: if isActiveStaff()
+        && isValidAcademicRecord(request.resource.data)
+        && areImmutableFieldsUnchanged(['studentId']);
+      allow delete: if isActiveStaff();
+    }
+
+    // 4. Faculty mentoring logs & follow-ups
+    match /mentoringRecords/{recordId} {
+      allow read: if isActiveStaff() || isStudentSelf(resource.data.studentId);
+
+      allow create: if isValidMentoringRecord(request.resource.data)
+        && (
+          isActiveAdmin()
+          || (isActiveFaculty() && request.resource.data.facultyUid == request.auth.uid)
+        );
+
+      allow update: if isValidMentoringRecord(request.resource.data)
+        && areImmutableFieldsUnchanged(['studentId', 'facultyUid', 'createdAt'])
+        && isValidMentoringStatusTransition(resource.data.status, request.resource.data.status)
+        && (
+          isActiveAdmin()
+          || (isActiveFaculty() && resource.data.facultyUid == request.auth.uid)
+        );
+
+      allow delete: if isActiveAdmin();
+    }
+
+    // 5. Uploaded CSV dataset metadata
+    match /datasets/{datasetId} {
+      allow read: if isActiveStaff();
+
+      allow create: if isActiveStaff()
+        && isValidDataset(request.resource.data)
+        && request.resource.data.uploadedBy == request.auth.uid;
+
+      allow update: if isActiveAdmin()
+        && isValidDataset(request.resource.data)
+        && areImmutableFieldsUnchanged(['uploadedBy', 'uploadedAt']);
+
+      allow delete: if isActiveAdmin();
+    }
+
+    // 6. User & student notifications
+    match /notifications/{notifId} {
+      // Owner reads own; active admin reads all; active faculty reads student notifications
+      // (strictly scoped to createdBy when that optional field is present).
+      allow read: if isOwner(resource.data.userId)
+        || isActiveAdmin()
+        || (
+          isActiveFaculty()
+          && ('studentId' in resource.data)
+          && resource.data.studentId is string
+          && (!('createdBy' in resource.data) || resource.data.createdBy == request.auth.uid)
+        );
+
+      allow create: if isActiveStaff()
+        && isValidNotification(request.resource.data)
+        && (
+          isActiveAdmin()
+          || !('createdBy' in request.resource.data)
+          || request.resource.data.createdBy == request.auth.uid
+        );
+
+      // Owner can only toggle the read boolean field.
+      allow update: if isOwner(resource.data.userId)
+        && isValidNotification(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+
+      allow delete: if isActiveAdmin();
+    }
+
+    // 7. Rule engine threshold configuration
+    match /ruleConfig/{docId} {
+      allow read: if isActive();
+      allow create: if isActiveAdmin() && isValidRuleConfig(request.resource.data);
+      allow update: if isActiveAdmin() && isValidRuleConfig(request.resource.data);
+      allow delete: if isActiveAdmin();
+    }
+
+    // 8. Immutable append-only audit logs
+    match /activityLogs/{logId} {
+      allow read: if isActiveAdmin();
+
+      allow create: if isActive()
+        && isValidActivityLog(request.resource.data)
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorRole == userDoc().role;
+
+      // Immutable audit log — updates and deletes strictly prohibited.
+      allow update, delete: if false;
+    }
+
+    // ===============================================================
+    // Default Deny All Other Paths
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
