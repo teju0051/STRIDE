@@ -12,7 +12,6 @@ import {
   FileSpreadsheet,
   TrendingDown,
   Layers,
-  ShieldCheck,
   ArrowUpRight,
   UploadCloud,
   Cpu,
@@ -61,13 +60,12 @@ export default function LandingPage() {
 
         {/* Top Nav */}
         <header className="relative z-10 w-full flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="w-6 h-6 rounded-md bg-white text-black flex items-center justify-center font-black text-xs tracking-tighter">
-              S
-            </div>
-            <span className="text-sm font-semibold tracking-tight text-white">
-              STRIDE
-            </span>
+          <Link href="/" className="flex items-center shrink-0">
+            <img
+              src="https://www.image2url.com/r2/default/images/1797913755801-360cf856-7663-4cc7-803e-8e43246da5d8.png"
+              alt="STRIDE Logo"
+              className="h-9 sm:h-10 w-auto object-contain shrink-0"
+            />
           </Link>
 
           <nav className="hidden md:flex items-center gap-8">
@@ -84,7 +82,7 @@ export default function LandingPage() {
 
           <Link
             href="/login"
-            className="inline-flex items-center gap-2 text-xs font-medium text-white/90 hover:text-white transition"
+            className="inline-flex items-center gap-2 text-xs font-medium text-white/90 hover:text-white transition shrink-0"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-white" />
             Log In
@@ -262,7 +260,7 @@ export default function LandingPage() {
                   Instant CSV &amp; Manual Entry
                 </h3>
                 <p className="mt-2 text-sm text-white/55 leading-relaxed">
-                  Drop in anonymized class sheets or add single recordsevery
+                  Drop in anonymized class sheets or add single records—every
                   chart and priority badge recalculates on the fly.
                 </p>
               </div>
@@ -308,7 +306,7 @@ export default function LandingPage() {
                 </h3>
                 <p className="mt-2 text-sm text-white/55 leading-relaxed">
                   Catches students whose grades are slipping across consecutive
-                  assessmentseven before they hit failing cutoffs.
+                  assessments—even before they hit failing cutoffs.
                 </p>
               </div>
 
@@ -468,7 +466,7 @@ export default function LandingPage() {
             </h2>
             <p className="mt-3 text-sm text-white/70">
               Jump straight into the Faculty, Admin, or Student workspace with
-              1-click demo accessno setup required.
+              1-click demo access—no setup required.
             </p>
           </div>
           <Link

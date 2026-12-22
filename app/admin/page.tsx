@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Papa from "papaparse";
@@ -600,22 +606,20 @@ export default function AdminSuitePage() {
   const [activeModule, setActiveModuleState] = useState<ModuleKey>("overview");
 
   const validModuleKeys = useMemo(
-    () => new Set<ModuleKey>(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key))),
+    () =>
+      new Set<ModuleKey>(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key))),
     [],
   );
 
-  const setActiveModule = useCallback(
-    (next: ModuleKey) => {
-      setActiveModuleState(next);
-      if (typeof window !== "undefined") {
-        const nextHash = `#${next}`;
-        if (window.location.hash !== nextHash) {
-          window.history.pushState({ module: next }, "", nextHash);
-        }
+  const setActiveModule = useCallback((next: ModuleKey) => {
+    setActiveModuleState(next);
+    if (typeof window !== "undefined") {
+      const nextHash = `#${next}`;
+      if (window.location.hash !== nextHash) {
+        window.history.pushState({ module: next }, "", nextHash);
       }
-    },
-    [],
-  );
+    }
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -639,6 +643,7 @@ export default function AdminSuitePage() {
       window.removeEventListener("hashchange", syncFromHash);
     };
   }, [validModuleKeys]);
+
   const [toast, setToast] = useState<string | null>(null);
   const [chartAnimKey, setChartAnimKey] = useState(1);
   const [search, setSearch] = useState("");
@@ -946,7 +951,8 @@ export default function AdminSuitePage() {
   const allBatchNamesList = useMemo(() => {
     const set = new Set<string>();
     for (const b of batches) if (b.name) set.add(b.name);
-    for (const st of effectiveStudents) if (st.batch_name) set.add(st.batch_name);
+    for (const st of effectiveStudents)
+      if (st.batch_name) set.add(st.batch_name);
     return Array.from(set).sort();
   }, [batches, effectiveStudents]);
 
@@ -958,7 +964,11 @@ export default function AdminSuitePage() {
           s.id.toUpperCase() === (p.student_code || "").toUpperCase() ||
           (s.student_email || "").toLowerCase() === p.email.toLowerCase(),
       );
-      const effectiveCode = (p.student_code || stuRecord?.id || "").toUpperCase();
+      const effectiveCode = (
+        p.student_code ||
+        stuRecord?.id ||
+        ""
+      ).toUpperCase();
       const effectiveBatch = p.batch_name || stuRecord?.batch_name || "";
       const matchesName =
         !q ||
@@ -1307,25 +1317,24 @@ export default function AdminSuitePage() {
         student_code: accRole === "student" ? code || null : null,
       };
 
-      // Guarantee profile holds role, full_name, student_code & batch_name
-      // (covers Supabase triggers that default role to "student" or leave nulls)
       const { error: profErr, data: profUpdated } = await supabase
         .from("profiles")
         .update(profileUpdate)
         .eq("email", cleanEmail)
         .select("id");
 
-      if ((profErr || !profUpdated || profUpdated.length === 0) && createdUserId) {
-        await supabase
-          .from("profiles")
-          .upsert(
-            {
-              id: createdUserId,
-              email: cleanEmail,
-              ...profileUpdate,
-            },
-            { onConflict: "id" },
-          );
+      if (
+        (profErr || !profUpdated || profUpdated.length === 0) &&
+        createdUserId
+      ) {
+        await supabase.from("profiles").upsert(
+          {
+            id: createdUserId,
+            email: cleanEmail,
+            ...profileUpdate,
+          },
+          { onConflict: "id" },
+        );
       }
 
       if (accRole === "student" && code) {
@@ -1345,7 +1354,9 @@ export default function AdminSuitePage() {
           .from("students")
           .upsert(newRecord, { onConflict: "id" });
         if (stuErr) {
-          notify(`Account created, but student record error: ${stuErr.message}`);
+          notify(
+            `Account created, but student record error: ${stuErr.message}`,
+          );
         }
         if (csvStudents && csvStudents.length > 0) {
           const next = [
@@ -1423,7 +1434,6 @@ export default function AdminSuitePage() {
         return;
       }
 
-      // 1. Immediately show CSV results on the Dashboard (Customer Churn pattern!)
       setCsvStudents(records);
       setCsvFileName(file.name);
       setCsvSyncStatus("Showing live CSV · syncing to database...");
@@ -1438,23 +1448,21 @@ export default function AdminSuitePage() {
       } catch {
         // Ignore storage quota issues
       }
-      notify(`Loaded ${records.length} students from ${file.name} onto Dashboard`);
+      notify(
+        `Loaded ${records.length} students from ${file.name} onto Dashboard`,
+      );
 
-      // 2. Also persist to Supabase in the background (best-effort)
       try {
         const uniqueBatches = Array.from(
           new Set(records.map((r) => r.batch_name).filter(Boolean)),
         );
         if (uniqueBatches.length > 0) {
-          await supabase
-            .from("batches")
-            .upsert(
-              uniqueBatches.map((name) => ({ name })),
-              { onConflict: "name" },
-            );
+          await supabase.from("batches").upsert(
+            uniqueBatches.map((name) => ({ name })),
+            { onConflict: "name" },
+          );
         }
 
-        // Ensure subjects exist in Supabase so Subjects count & filters update
         const subjectPairs = new Map<
           string,
           { name: string; batch_name: string }
@@ -1517,7 +1525,9 @@ export default function AdminSuitePage() {
             .from("students")
             .upsert(safePayload, { onConflict: "id" });
           if (retryErr) {
-            setCsvSyncStatus(`Showing live CSV (DB sync note: ${retryErr.message})`);
+            setCsvSyncStatus(
+              `Showing live CSV (DB sync note: ${retryErr.message})`,
+            );
             return;
           }
         }
@@ -1570,23 +1580,19 @@ export default function AdminSuitePage() {
     let studentsProvisioned = 0;
     let studentRecordsSaved = 0;
 
-    // Fallback helper matching the exact write path used by Manual Add
     const syncStudentsDirectly = async (
       records: StudentRow[],
     ): Promise<number> => {
       if (records.length === 0) return 0;
 
-      // Ensure batches exist (best-effort)
       const uniqueBatches = Array.from(
         new Set(records.map((r) => r.batch_name).filter(Boolean)),
       );
       if (uniqueBatches.length > 0) {
-        const { error: bErr } = await supabase
-          .from("batches")
-          .upsert(
-            uniqueBatches.map((name) => ({ name })),
-            { onConflict: "name" },
-          );
+        const { error: bErr } = await supabase.from("batches").upsert(
+          uniqueBatches.map((name) => ({ name })),
+          { onConflict: "name" },
+        );
         if (!bErr) {
           batchesUpserted = Math.max(batchesUpserted, uniqueBatches.length);
         } else {
@@ -1612,7 +1618,6 @@ export default function AdminSuitePage() {
         }
       }
 
-      // Ensure subjects exist (best-effort)
       const subjectPairs = new Map<
         string,
         { name: string; batch_name: string }
@@ -1651,7 +1656,6 @@ export default function AdminSuitePage() {
         }
       }
 
-      // Ensure student profiles show Student ID & Dept / Batch (matches existing rows by email)
       for (const r of records) {
         if (!r.student_email) continue;
         await supabase
@@ -1681,7 +1685,6 @@ export default function AdminSuitePage() {
         .upsert(payload, { onConflict: "id" });
       if (!upErr) return payload.length;
 
-      // Retry without student_email (matches Manual Add when FK/profile isn't linked yet)
       const safePayload = payload.map((r) => ({
         ...r,
         student_email: null,
@@ -1691,7 +1694,6 @@ export default function AdminSuitePage() {
         .upsert(safePayload, { onConflict: "id" });
       if (!retryErr) return safePayload.length;
 
-      // Final per-row fallback so valid rows still appear on Dashboard
       let savedCount = 0;
       for (const row of safePayload) {
         const { error: rowErr } = await supabase
@@ -1710,7 +1712,6 @@ export default function AdminSuitePage() {
     };
 
     try {
-      // 1. Try server seed-import API first (creates Auth users + profiles + batches + subjects + students)
       let apiSucceeded = false;
       try {
         const { data: refreshed } = await supabase.auth.refreshSession();
@@ -1772,7 +1773,6 @@ export default function AdminSuitePage() {
         }
       }
 
-      // 2. Guarantee CSV student records land in `public.students` (exact same path as Manual Add!)
       if (
         directStudentRecords.length > 0 &&
         (!apiSucceeded || studentRecordsSaved < directStudentRecords.length)
@@ -1780,7 +1780,6 @@ export default function AdminSuitePage() {
         const directSaved = await syncStudentsDirectly(directStudentRecords);
         if (directSaved > studentRecordsSaved) {
           studentRecordsSaved = directSaved;
-          // If the server API failed completely, clear only non-fatal fallback noise when rows actually saved
           if (directSaved === directStudentRecords.length && !apiSucceeded) {
             await logAudit(
               "SEED_IMPORT_DIRECT",
@@ -1801,11 +1800,9 @@ export default function AdminSuitePage() {
       };
       setSeedSummary(summary);
 
-      // Refresh dashboard data immediately
       await loadAll();
       setChartAnimKey((k) => k + 1);
 
-      // Keep staged rows only if zero student records saved or errors remain
       if (directStudentRecords.length > 0) {
         setCsvStudents(directStudentRecords);
         setCsvFileName("seed-import.csv");
@@ -1833,7 +1830,6 @@ export default function AdminSuitePage() {
         notify(
           `Imported ${studentRecordsSaved} student record${studentRecordsSaved === 1 ? "" : "s"} — Dashboard updated!`,
         );
-        // Take the user straight to the Dashboard so they immediately see the updated graphs
         setActiveModule("overview");
       } else if (studentRecordsSaved > 0) {
         notify(
@@ -2013,6 +2009,62 @@ export default function AdminSuitePage() {
     grid: isDark ? "#232329" : "#EAECEF",
   };
 
+  const mobileQuickActions: {
+    label: string;
+    icon: React.ElementType;
+    accent: string;
+    onClick: () => void;
+  }[] = [
+    {
+      label: "Teachers",
+      icon: GraduationCap,
+      accent: "text-[#FF7A59] bg-[#FF7A59]/15",
+      onClick: () => setActiveModule("teachers"),
+    },
+    {
+      label: "Records",
+      icon: FileSpreadsheet,
+      accent: "text-sky-400 bg-sky-500/15",
+      onClick: () => setActiveModule("records"),
+    },
+    {
+      label: "Attendance",
+      icon: CalendarCheck,
+      accent: "text-emerald-400 bg-emerald-500/15",
+      onClick: () => setActiveModule("attendance"),
+    },
+    {
+      label: "Exams",
+      icon: Award,
+      accent: "text-amber-400 bg-amber-500/15",
+      onClick: () => setActiveModule("exams"),
+    },
+    {
+      label: "Batches",
+      icon: Layers,
+      accent: "text-purple-400 bg-purple-500/15",
+      onClick: () => setActiveModule("academics"),
+    },
+    {
+      label: "Users",
+      icon: Shield,
+      accent: "text-[#E5252A] bg-[#E5252A]/15",
+      onClick: () => setActiveModule("users"),
+    },
+    {
+      label: "Rules",
+      icon: Settings,
+      accent: "text-neutral-300 bg-neutral-500/20",
+      onClick: () => setActiveModule("settings"),
+    },
+    {
+      label: "Seed CSV",
+      icon: CloudUpload,
+      accent: "text-[#E5252A] bg-[#E5252A]/15",
+      onClick: () => quickSeedInputRef.current?.click(),
+    },
+  ];
+
   const filteredStudents = analyzedStudents.filter((s) => {
     const q = search.trim().toLowerCase();
     if (!q) return true;
@@ -2098,6 +2150,14 @@ export default function AdminSuitePage() {
 
   return (
     <div className={`min-h-screen w-full flex ${t.page}`}>
+      <input
+        ref={quickSeedInputRef}
+        type="file"
+        accept=".csv,text/csv"
+        className="hidden"
+        onChange={handleQuickSeedCsv}
+      />
+
       <aside
         aria-label="Admin navigation"
         className={`hidden md:flex flex-col fixed inset-y-0 left-0 z-30 border-r transition-all duration-300 ${t.side} ${
@@ -2178,13 +2238,6 @@ export default function AdminSuitePage() {
             )}
             {(quickActionsOpen || sidebarCollapsed) && (
               <div className="space-y-1">
-                <input
-                  ref={quickSeedInputRef}
-                  type="file"
-                  accept=".csv,text/csv"
-                  className="hidden"
-                  onChange={handleQuickSeedCsv}
-                />
                 <button
                   type="button"
                   onClick={() => quickSeedInputRef.current?.click()}
@@ -2276,33 +2329,68 @@ export default function AdminSuitePage() {
       <div
         className={`flex-1 min-w-0 pb-20 md:pb-8 transition-all duration-300 ${sidebarCollapsed ? "md:ml-[76px]" : "md:ml-60"}`}
       >
-        <header className="px-5 py-4 border-b border-neutral-800/60 flex items-center justify-between gap-3">
+        <header className="px-4 sm:px-5 py-4 border-b border-neutral-800/60 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-xl font-bold truncate">Hi, {adminName}</h1>
+            <h1 className="text-lg sm:text-xl font-bold truncate">
+              Hi, {adminName}
+            </h1>
             <p className={`text-xs truncate ${t.muted}`}>
               {
                 NAV_GROUPS.flatMap((g) => g.items).find(
                   (i) => i.key === activeModule,
                 )?.label
               }{" "}
-              · Decision-support only (no automated decisions)
+              · Decision-support only
             </p>
           </div>
-          <select
-            value={activeModule}
-            onChange={(e) => setActiveModule(e.target.value as ModuleKey)}
-            aria-label="Select admin module"
-            className={`md:hidden px-3 py-2 rounded-lg border text-xs ${t.input}`}
-          >
-            {NAV_GROUPS.flatMap((g) => g.items).map((i) => (
-              <option key={i.key} value={i.key}>
-                {i.label}
-              </option>
-            ))}
-          </select>
+
+          <div className="md:hidden flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveModule("overview");
+                setSearch("High");
+              }}
+              aria-label="Needs Help Alerts"
+              title="Needs Help"
+              className={`relative p-2 rounded-lg border cursor-pointer shrink-0 ${t.btnGhost}`}
+            >
+              <Bell className="w-4 h-4" />
+              {stats.high > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#E5252A] text-white text-[9px] font-bold flex items-center justify-center">
+                  {stats.high}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsDark((d) => !d)}
+              aria-label="Toggle theme"
+              title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              className={`p-2 rounded-lg border cursor-pointer shrink-0 ${t.btnGhost}`}
+            >
+              {isDark ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-[#E5252A]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await signOutUser();
+                router.push("/login");
+              }}
+              aria-label="Log out"
+              title="Log out"
+              className="p-2 rounded-lg border border-[#E5252A]/40 bg-[#E5252A]/10 text-[#E5252A] hover:bg-[#E5252A]/20 cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </header>
 
-        <main className="p-5 space-y-5">
+        <main className="p-4 sm:p-5 space-y-5">
           {toast && (
             <div className="px-4 py-2.5 rounded-xl bg-[#E5252A]/15 border border-[#E5252A]/40 text-xs text-[#ff6b5a]">
               {toast}
@@ -2311,6 +2399,45 @@ export default function AdminSuitePage() {
 
           {activeModule === "overview" && (
             <>
+              {/* Mobile-Only Banking-Style Quick Actions (4 icons per row) */}
+              <section
+                aria-label="Quick actions"
+                className={`md:hidden rounded-xl border p-3.5 space-y-3 ${t.card}`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold">Quick Actions</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule("backup")}
+                    className={`text-[11px] font-medium cursor-pointer ${t.muted}`}
+                  >
+                    Backup &amp; Logs →
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-y-3 gap-x-2">
+                  {mobileQuickActions.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.label}
+                        type="button"
+                        onClick={item.onClick}
+                        className="flex flex-col items-center justify-center gap-1.5 cursor-pointer group"
+                      >
+                        <span
+                          className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-transform active:scale-95 ${item.accent}`}
+                        >
+                          <Icon className="w-5 h-5" />
+                        </span>
+                        <span className="text-[10px] font-medium truncate max-w-full">
+                          {item.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
               {csvStudents && csvStudents.length > 0 && (
                 <div
                   className={`rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border-emerald-500/40 bg-emerald-500/10`}
@@ -2319,7 +2446,9 @@ export default function AdminSuitePage() {
                     <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 font-semibold">
                       Live CSV
                     </span>
-                    <span className="font-semibold truncate">{csvFileName}</span>
+                    <span className="font-semibold truncate">
+                      {csvFileName}
+                    </span>
                     <span className={t.muted}>
                       {csvStudents.length} students · {csvSyncStatus}
                     </span>
@@ -2709,97 +2838,97 @@ export default function AdminSuitePage() {
                     onSubmit={createAccount}
                     className="grid grid-cols-1 sm:grid-cols-3 gap-2"
                   >
-                  <input
-                    required
-                    value={accName}
-                    onChange={(e) => setAccName(e.target.value)}
-                    placeholder="Full name"
-                    className={`px-3 py-2 rounded-lg border ${t.input}`}
-                  />
-                  <input
-                    required
-                    type="email"
-                    value={accEmail}
-                    onChange={(e) => setAccEmail(e.target.value)}
-                    placeholder="student@zentech.in"
-                    className={`px-3 py-2 rounded-lg border ${t.input}`}
-                  />
-                  <input
-                    required
-                    type="password"
-                    minLength={6}
-                    value={accPassword}
-                    onChange={(e) => setAccPassword(e.target.value)}
-                    placeholder="Password"
-                    className={`px-3 py-2 rounded-lg border ${t.input}`}
-                  />
-                  <select
-                    required
-                    value={accBatch}
-                    onChange={(e) => setAccBatch(e.target.value)}
-                    className={`px-3 py-2 rounded-lg border ${t.input}`}
-                  >
-                    <option value="">Batch / Dept</option>
-                    {batches.map((b) => (
-                      <option key={b.id} value={b.name}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    required
-                    value={accCode}
-                    onChange={(e) => setAccCode(e.target.value)}
-                    placeholder="Student ID (STU-101)"
-                    className={`px-3 py-2 rounded-lg border ${t.input}`}
-                  />
-                  <button
-                    disabled={submitting}
-                    className="py-2 rounded-lg bg-[#E5252A] hover:bg-[#CC1E23] text-white font-semibold cursor-pointer disabled:opacity-50"
-                  >
-                    {submitting ? "Creating..." : "Create"}
-                  </button>
-                </form>
-                <div className="pt-3 mt-1 border-t border-dashed border-neutral-800/80 flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-xs">
-                      Or Upload CSV Dataset (Updates All Dashboard Graphs)
-                    </p>
-                    <p className={`text-[11px] ${t.muted}`}>
-                      {csvStudents && csvStudents.length > 0
-                        ? `Active CSV: ${csvFileName} (${csvStudents.length} students) · ${csvSyncStatus}`
-                        : "Supports student_id, cohort/batch_name, subject, attendance, test1, test2, test3, assignments"}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={downloadSampleCsv}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${t.btnGhost}`}
+                    <input
+                      required
+                      value={accName}
+                      onChange={(e) => setAccName(e.target.value)}
+                      placeholder="Full name"
+                      className={`px-3 py-2 rounded-lg border ${t.input}`}
+                    />
+                    <input
+                      required
+                      type="email"
+                      value={accEmail}
+                      onChange={(e) => setAccEmail(e.target.value)}
+                      placeholder="student@zentech.in"
+                      className={`px-3 py-2 rounded-lg border ${t.input}`}
+                    />
+                    <input
+                      required
+                      type="password"
+                      minLength={6}
+                      value={accPassword}
+                      onChange={(e) => setAccPassword(e.target.value)}
+                      placeholder="Password"
+                      className={`px-3 py-2 rounded-lg border ${t.input}`}
+                    />
+                    <select
+                      required
+                      value={accBatch}
+                      onChange={(e) => setAccBatch(e.target.value)}
+                      className={`px-3 py-2 rounded-lg border ${t.input}`}
                     >
-                      <FileDown className="w-3.5 h-3.5" /> Sample CSV
-                    </button>
+                      <option value="">Batch / Dept</option>
+                      {batches.map((b) => (
+                        <option key={b.id} value={b.name}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      required
+                      value={accCode}
+                      onChange={(e) => setAccCode(e.target.value)}
+                      placeholder="Student ID (STU-101)"
+                      className={`px-3 py-2 rounded-lg border ${t.input}`}
+                    />
                     <button
-                      type="button"
-                      onClick={() => quickSeedInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#E5252A] hover:bg-[#CC1E23] text-white font-semibold cursor-pointer"
+                      disabled={submitting}
+                      className="py-2 rounded-lg bg-[#E5252A] hover:bg-[#CC1E23] text-white font-semibold cursor-pointer disabled:opacity-50"
                     >
-                      <CloudUpload className="w-3.5 h-3.5" /> Upload CSV
+                      {submitting ? "Creating..." : "Create"}
                     </button>
-                    {csvStudents && csvStudents.length > 0 && (
+                  </form>
+                  <div className="pt-3 mt-1 border-t border-dashed border-neutral-800/80 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-xs">
+                        Or Upload CSV Dataset (Updates All Dashboard Graphs)
+                      </p>
+                      <p className={`text-[11px] ${t.muted}`}>
+                        {csvStudents && csvStudents.length > 0
+                          ? `Active CSV: ${csvFileName} (${csvStudents.length} students) · ${csvSyncStatus}`
+                          : "Supports student_id, cohort/batch_name, subject, attendance, test1, test2, test3, assignments"}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          setActiveModule("overview");
-                          setChartAnimKey((k) => k + 1);
-                        }}
-                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${t.btnGhost}`}
+                        onClick={downloadSampleCsv}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${t.btnGhost}`}
                       >
-                        Dashboard <ArrowUpRight className="w-3.5 h-3.5" />
+                        <FileDown className="w-3.5 h-3.5" /> Sample CSV
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() => quickSeedInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#E5252A] hover:bg-[#CC1E23] text-white font-semibold cursor-pointer"
+                      >
+                        <CloudUpload className="w-3.5 h-3.5" /> Upload CSV
+                      </button>
+                      {csvStudents && csvStudents.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveModule("overview");
+                            setChartAnimKey((k) => k + 1);
+                          }}
+                          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${t.btnGhost}`}
+                        >
+                          Dashboard <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
                 </>
               ),
               toolbar: (
@@ -3497,14 +3626,12 @@ export default function AdminSuitePage() {
                     e.preventDefault();
                     const fac = teachers.find((f) => f.email === subFaculty);
                     if (!fac) return notify("Select faculty");
-                    const { error } = await supabase
-                      .from("subjects")
-                      .insert({
-                        name: subName.trim(),
-                        batch_name: subBatch,
-                        faculty_email: fac.email,
-                        faculty_name: fac.full_name || fac.email,
-                      });
+                    const { error } = await supabase.from("subjects").insert({
+                      name: subName.trim(),
+                      batch_name: subBatch,
+                      faculty_email: fac.email,
+                      faculty_name: fac.full_name || fac.email,
+                    });
                     if (error) return notify(error.message);
                     await logAudit(
                       "ALLOT_SUBJECT",
