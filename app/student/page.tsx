@@ -23,9 +23,18 @@ import {
   Sparkles,
   CheckCircle2,
   AlertTriangle,
+  Lightbulb,
+  Target,
+  TrendingUp,
+  ArrowUpRight,
 } from "lucide-react";
 
-type StudentModuleKey = "overview" | "exams" | "notes" | "subjects";
+type StudentModuleKey =
+  | "overview"
+  | "recommendations"
+  | "exams"
+  | "notes"
+  | "subjects";
 
 interface ProfileRow {
   id: string;
@@ -98,6 +107,7 @@ const NAV_ITEMS: {
   icon: React.ElementType;
 }[] = [
   { key: "overview", label: "Dashboard", icon: LayoutDashboard },
+  { key: "recommendations", label: "Recommendations", icon: Lightbulb },
   { key: "exams", label: "Exam Results", icon: Award },
   { key: "notes", label: "Mentoring Notes", icon: MessageSquareText },
   { key: "subjects", label: "My Subjects", icon: BookOpen },
@@ -109,6 +119,7 @@ const MOBILE_NAV: {
   icon: React.ElementType;
 }[] = [
   { key: "overview", label: "Home", icon: LayoutDashboard },
+  { key: "recommendations", label: "Tips", icon: Lightbulb },
   { key: "exams", label: "Exams", icon: Award },
   { key: "notes", label: "Notes", icon: MessageSquareText },
   { key: "subjects", label: "Subjects", icon: BookOpen },
@@ -340,6 +351,7 @@ export default function StudentDashboardPage() {
   const [chartAnimKey, setChartAnimKey] = useState(1);
 
   const [record, setRecord] = useState<StudentRow | null>(null);
+  const [studentRecords, setStudentRecords] = useState<StudentRow[]>([]);
   const [exams, setExams] = useState<ExamRow[]>([]);
   const [subjects, setSubjects] = useState<SubjectRow[]>([]);
   const [notes, setNotes] = useState<MentoringNoteRow[]>([]);
@@ -368,17 +380,21 @@ export default function StudentDashboardPage() {
     }
 
     const allStudents = (stRes.data as StudentRow[] | null) || [];
-    const matched =
-      allStudents.find(
-        (s) => (s.student_email || "").toLowerCase() === cleanEmail,
-      ) ||
-      (code
-        ? allStudents.find((s) => s.id.trim().toUpperCase() === code)
-        : undefined) ||
-      null;
+    const matchedRows = allStudents.filter(
+      (s) =>
+        (s.student_email || "").toLowerCase() === cleanEmail ||
+        (code && s.id.trim().toUpperCase() === code),
+    );
+    const matched = matchedRows[0] || null;
 
+    setStudentRecords(matchedRows);
     setRecord(matched);
-    const targetId = matched?.id || code;
+    const targetIds = Array.from(
+      new Set([
+        ...matchedRows.map((r) => r.id),
+        ...(code ? [code] : []),
+      ]),
+    );
 
     if (subRes.data) {
       const allSubs = subRes.data as SubjectRow[];
@@ -390,17 +406,17 @@ export default function StudentDashboardPage() {
       );
     }
 
-    if (targetId) {
+    if (targetIds.length > 0) {
       const [exRes, noteRes] = await Promise.all([
         supabase
           .from("exam_results")
           .select("*")
-          .eq("student_id", targetId)
+          .in("student_id", targetIds)
           .order("created_at", { ascending: false }),
         supabase
           .from("mentoring_notes")
           .select("*")
-          .eq("student_id", targetId)
+          .in("student_id", targetIds)
           .order("created_at", { ascending: false }),
       ]);
       if (exRes.data) setExams(exRes.data as ExamRow[]);
@@ -490,6 +506,252 @@ export default function StudentDashboardPage() {
     if (!record) return null;
     return classifyStudent(record, rules);
   }, [record, rules]);
+
+  const subjectRecommendations = useMemo(() => {
+    interface SubjectRec {
+      subject: string;
+      faculty: string;
+      marks: number;
+      attendance: number | null;
+      assignments: number | null;
+      scoreDrop: number;
+      status: "High" | "Moderate" | "Low";
+      statusLabel: string;
+      gapToTarget: number;
+      reason: string;
+      tips: string[];
+      source: string;
+    }
+
+    const facultyBySubject = new Map<string, string>();
+    for (const sub of subjects) {
+      facultyBySubject.set(sub.name.trim().toLowerCase(), sub.faculty_name);
+    }
+
+    const recMap = new Map<string, SubjectRec>();
+
+    const evaluate = (params: {
+      subject: string;
+      marks: number;
+      attendance: number | null;
+      assignments: number | null;
+      test2?: number;
+      source: string;
+    }): SubjectRec => {
+      const { subject, marks, attendance, assignments, test2, source } = params;
+      const faculty =
+        facultyBySubject.get(subject.trim().toLowerCase()) ||
+        "your subject faculty";
+      const scoreDrop =
+        typeof test2 === "number" && test2 > 0
+          ? Math.max(0, test2 - marks)
+          : 0;
+      const isDeclining = scoreDrop >= rules.dropAlertPoints;
+      const hasAtt = attendance !== null;
+      const hasHw = assignments !== null && assignments > 0;
+
+      const isHigh =
+        marks < rules.highMarksBelow ||
+        (hasAtt && attendance < rules.highAttendanceBelow) ||
+        (hasHw && assignments < rules.highAssignmentsBelow);
+
+      const isMod =
+        !isHigh &&
+        (marks < rules.modMarksBelow ||
+          (hasAtt && attendance < rules.modAttendanceBelow) ||
+          (hasHw && assignments < rules.modAssignmentsBelow) ||
+          isDeclining);
+
+      const status: "High" | "Moderate" | "Low" = isHigh
+        ? "High"
+        : isMod
+          ? "Moderate"
+          : "Low";
+
+      const statusLabel = isHigh
+        ? "Weak · Focus First"
+        : isMod
+          ? "Needs Practice"
+          : "Strong · On Track";
+
+      const gapToTarget = Math.max(0, rules.modMarksBelow - marks);
+
+      const reasons: string[] = [];
+      const tips: string[] = [];
+
+      if (marks < rules.highMarksBelow) {
+        reasons.push(`Marks ${marks}% < ${rules.highMarksBelow}%`);
+        tips.push(
+          `Revisit core fundamentals in ${subject} and practice solved examples (+${gapToTarget}% needed to reach ${rules.modMarksBelow}%).`,
+        );
+        tips.push(
+          `Book a quick 1-on-1 doubt-clearing session with ${faculty} before the next assessment.`,
+        );
+      } else if (marks < rules.modMarksBelow) {
+        reasons.push(`Marks ${marks}% < ${rules.modMarksBelow}% target`);
+        tips.push(
+          `Revise weak chapters in ${subject} and attempt 2–3 mock questions daily (+${gapToTarget}% to hit target).`,
+        );
+      }
+
+      if (isDeclining) {
+        reasons.push(`Score dropped ${scoreDrop} pts (T2 → T3)`);
+        tips.push(
+          `Compare your Test 2 and Test 3 papers in ${subject} to spot the exact topics where marks slipped.`,
+        );
+      }
+
+      if (hasAtt && attendance < rules.highAttendanceBelow) {
+        reasons.push(`Attendance ${attendance}% < ${rules.highAttendanceBelow}%`);
+        tips.push(
+          `Prioritize attending every upcoming ${subject} lecture to push attendance back above ${rules.modAttendanceBelow}%.`,
+        );
+      } else if (hasAtt && attendance < rules.modAttendanceBelow) {
+        reasons.push(`Attendance ${attendance}% < ${rules.modAttendanceBelow}%`);
+        tips.push(
+          `Catch up on missed ${subject} class notes with a classmate and avoid skipping upcoming labs/lectures.`,
+        );
+      }
+
+      if (hasHw && assignments < rules.highAssignmentsBelow) {
+        reasons.push(`Assignments ${assignments}% < ${rules.highAssignmentsBelow}%`);
+        tips.push(
+          `Complete and submit pending ${subject} assignments right away — homework practice directly boosts exam marks.`,
+        );
+      } else if (hasHw && assignments < rules.modAssignmentsBelow) {
+        reasons.push(`Assignments ${assignments}% < ${rules.modAssignmentsBelow}%`);
+        tips.push(
+          `Finish remaining ${subject} practice sheets on schedule to reach ${rules.modAssignmentsBelow}%+.`,
+        );
+      }
+
+      if (tips.length === 0) {
+        tips.push(
+          `Great work in ${subject}! Keep revising weekly and consider helping peers in a study group.`,
+        );
+      }
+
+      return {
+        subject,
+        faculty,
+        marks,
+        attendance,
+        assignments,
+        scoreDrop,
+        status,
+        statusLabel,
+        gapToTarget,
+        reason: reasons.length > 0 ? reasons.join(" · ") : "All metrics on track",
+        tips,
+        source,
+      };
+    };
+
+    // 1. Add all student record rows
+    for (const r of studentRecords) {
+      const subj = (r.subject || "General").trim();
+      recMap.set(
+        subj.toLowerCase(),
+        evaluate({
+          subject: subj,
+          marks: r.test3,
+          attendance: r.attendance,
+          assignments: r.assignments,
+          test2: r.test2,
+          source: "Academic Record",
+        }),
+      );
+    }
+
+    // 2. Group recorded exams by subject (latest/average marks)
+    const examGroups = new Map<string, { name: string; marks: number[] }>();
+    for (const ex of exams) {
+      const subj = (ex.subject || "General").trim();
+      const key = subj.toLowerCase();
+      const existing = examGroups.get(key) ?? { name: subj, marks: [] };
+      existing.marks.push(Number(ex.marks) || 0);
+      examGroups.set(key, existing);
+    }
+
+    for (const [key, group] of examGroups.entries()) {
+      const avgMarks = Math.round(
+        group.marks.reduce((a, b) => a + b, 0) / group.marks.length,
+      );
+      const prev = recMap.get(key);
+      recMap.set(
+        key,
+        evaluate({
+          subject: group.name,
+          marks: avgMarks,
+          attendance: prev?.attendance ?? record?.attendance ?? null,
+          assignments: prev?.assignments ?? record?.assignments ?? null,
+          test2: prev ? record?.test2 : undefined,
+          source: prev
+            ? `Record + ${group.marks.length} Exam${group.marks.length === 1 ? "" : "s"}`
+            : `${group.marks.length} Exam Result${group.marks.length === 1 ? "" : "s"}`,
+        }),
+      );
+    }
+
+    const priorityRank = { High: 0, Moderate: 1, Low: 2 };
+    return Array.from(recMap.values()).sort((a, b) => {
+      const rankDiff = priorityRank[a.status] - priorityRank[b.status];
+      if (rankDiff !== 0) return rankDiff;
+      return a.marks - b.marks;
+    });
+  }, [studentRecords, exams, subjects, record, rules]);
+
+  const weakCount = subjectRecommendations.filter(
+    (s) => s.status === "High",
+  ).length;
+  const practiceCount = subjectRecommendations.filter(
+    (s) => s.status === "Moderate",
+  ).length;
+  const strongCount = subjectRecommendations.filter(
+    (s) => s.status === "Low",
+  ).length;
+  const weakestSubject = subjectRecommendations[0] ?? null;
+
+  const weeklyActionPlan = useMemo(() => {
+    const plan: string[] = [];
+    if (weakestSubject && weakestSubject.status !== "Low") {
+      plan.push(
+        `Dedicate 45–60 minutes daily this week to ${weakestSubject.subject} (currently ${weakestSubject.marks}%).`,
+      );
+    }
+    if (record && record.attendance < rules.modAttendanceBelow) {
+      plan.push(
+        `Aim for 100% class attendance over the next 2 weeks to lift attendance from ${record.attendance}% toward ${rules.modAttendanceBelow}%+.`,
+      );
+    }
+    if (
+      record &&
+      record.assignments > 0 &&
+      record.assignments < rules.modAssignmentsBelow
+    ) {
+      plan.push(
+        `Clear pending assignments to move homework completion from ${record.assignments}% above ${rules.modAssignmentsBelow}%.`,
+      );
+    }
+    if (
+      record &&
+      record.test2 > 0 &&
+      record.test2 - record.test3 >= rules.dropAlertPoints
+    ) {
+      plan.push(
+        `Review mistakes from your latest test (dropped ${record.test2 - record.test3} pts) and schedule a quick check-in with your faculty mentor.`,
+      );
+    }
+    if (plan.length === 0) {
+      plan.push(
+        "Maintain your consistent attendance and weekly revision schedule across all subjects.",
+      );
+      plan.push(
+        "Attempt timed mock tests to push your strongest subjects even higher.",
+      );
+    }
+    return plan;
+  }, [weakestSubject, record, rules]);
 
   const trendPaths = useMemo(() => {
     const toY = (pct: number) =>
@@ -699,7 +961,7 @@ export default function StudentDashboardPage() {
         </header>
 
         <main className="p-5 space-y-5">
-          {!record ? (
+          {!record && exams.length === 0 ? (
             <div
               className={`rounded-xl border p-6 text-xs space-y-1 ${t.card}`}
             >
@@ -718,19 +980,19 @@ export default function StudentDashboardPage() {
                     <div className={`rounded-xl border p-4 ${t.card}`}>
                       <span className={`text-xs ${t.muted}`}>Attendance</span>
                       <p className="text-2xl font-bold mt-2">
-                        {record.attendance}%
+                        {record?.attendance ?? 0}%
                       </p>
                     </div>
                     <div className={`rounded-xl border p-4 ${t.card}`}>
                       <span className={`text-xs ${t.muted}`}>Latest Marks</span>
                       <p className="text-2xl font-bold mt-2 text-[#E5252A]">
-                        {record.test3}%
+                        {record?.test3 ?? 0}%
                       </p>
                     </div>
                     <div className={`rounded-xl border p-4 ${t.card}`}>
                       <span className={`text-xs ${t.muted}`}>Homework</span>
                       <p className="text-2xl font-bold mt-2 text-[#FF7A59]">
-                        {record.assignments}%
+                        {record?.assignments ?? 0}%
                       </p>
                     </div>
                     <div className={`rounded-xl border p-4 ${t.card}`}>
@@ -738,7 +1000,7 @@ export default function StudentDashboardPage() {
                         Support Status
                       </span>
                       <p className={`text-2xl font-bold mt-2 ${priorityColor}`}>
-                        {analysis?.priority}
+                        {analysis?.priority || "—"}
                       </p>
                     </div>
                   </section>
@@ -810,7 +1072,287 @@ export default function StudentDashboardPage() {
                       </div>
                     </div>
                   </section>
+
+                  {weakestSubject && (
+                    <section
+                      className={`rounded-xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                        weakestSubject.status === "High"
+                          ? "border-[#E5252A]/45 bg-[#E5252A]/5"
+                          : weakestSubject.status === "Moderate"
+                            ? "border-[#FF7A59]/45 bg-[#FF7A59]/5"
+                            : "border-emerald-500/35 bg-emerald-500/5"
+                      }`}
+                    >
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Lightbulb
+                            className={`w-4 h-4 shrink-0 ${
+                              weakestSubject.status === "High"
+                                ? "text-[#E5252A]"
+                                : weakestSubject.status === "Moderate"
+                                  ? "text-[#FF7A59]"
+                                  : "text-emerald-400"
+                            }`}
+                          />
+                          <h2 className="text-sm font-semibold">
+                            {weakestSubject.status === "Low"
+                              ? "Recommended Next Step"
+                              : `Focus Area: ${weakestSubject.subject}`}
+                          </h2>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              weakestSubject.status === "High"
+                                ? "bg-[#E5252A]/20 text-[#ff6b5a]"
+                                : weakestSubject.status === "Moderate"
+                                  ? "bg-[#FF7A59]/20 text-[#ffb09c]"
+                                  : "bg-emerald-500/20 text-emerald-400"
+                            }`}
+                          >
+                            {weakestSubject.statusLabel} · {weakestSubject.marks}%
+                          </span>
+                        </div>
+                        <p className={`text-xs ${t.muted}`}>
+                          {weakestSubject.tips[0]}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveModule("recommendations")}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#E5252A] hover:bg-[#CC1E23] text-white text-xs font-semibold cursor-pointer shrink-0 transition"
+                      >
+                        View Recommendations
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </section>
+                  )}
                 </>
+              )}
+
+              {activeModule === "recommendations" && (
+                <div className="space-y-5">
+                  <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <div className={`rounded-xl border p-4 ${t.card}`}>
+                      <span className={`text-xs ${t.muted}`}>
+                        Weak Subjects
+                      </span>
+                      <p className="text-2xl font-bold mt-2 text-[#E5252A]">
+                        {weakCount}
+                      </p>
+                    </div>
+                    <div className={`rounded-xl border p-4 ${t.card}`}>
+                      <span className={`text-xs ${t.muted}`}>
+                        Needs Practice
+                      </span>
+                      <p className="text-2xl font-bold mt-2 text-[#FF7A59]">
+                        {practiceCount}
+                      </p>
+                    </div>
+                    <div className={`rounded-xl border p-4 ${t.card}`}>
+                      <span className={`text-xs ${t.muted}`}>
+                        Strong Subjects
+                      </span>
+                      <p className="text-2xl font-bold mt-2 text-emerald-400">
+                        {strongCount}
+                      </p>
+                    </div>
+                    <div className={`rounded-xl border p-4 ${t.card}`}>
+                      <span className={`text-xs ${t.muted}`}>Target Score</span>
+                      <p className="text-2xl font-bold mt-2">
+                        {rules.modMarksBelow}%+
+                      </p>
+                    </div>
+                  </section>
+
+                  {weakestSubject && weakestSubject.status !== "Low" && (
+                    <section className="rounded-2xl border border-[#E5252A]/45 bg-gradient-to-br from-[#E5252A]/15 via-transparent to-[#FF7A59]/10 p-5 sm:p-6 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Target className="w-5 h-5 text-[#E5252A]" />
+                          <h2 className="text-base font-bold">
+                            Top Priority Subject: {weakestSubject.subject}
+                          </h2>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-[#E5252A]/20 text-[#ff6b5a] text-[11px] font-semibold">
+                          {weakestSubject.statusLabel}
+                        </span>
+                      </div>
+                      <p className={`text-xs ${t.muted}`}>
+                        Current score:{" "}
+                        <span className="font-semibold text-[#E5252A]">
+                          {weakestSubject.marks}%
+                        </span>{" "}
+                        · Faculty: {weakestSubject.faculty} ·{" "}
+                        {weakestSubject.reason}
+                      </p>
+                      <div className="w-full h-2.5 rounded-full bg-neutral-800/80 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#E5252A] to-[#FF7A59] transition-all duration-500"
+                          style={{
+                            width: `${Math.min(100, Math.max(0, weakestSubject.marks))}%`,
+                          }}
+                        />
+                      </div>
+                      <ul className="space-y-1.5 text-xs pt-1">
+                        {weakestSubject.tips.map((tip, i) => (
+                          <li key={i} className="flex items-start gap-2">
+                            <span className="mt-1 w-1.5 h-1.5 rounded-full bg-[#E5252A] shrink-0" />
+                            <span>{tip}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-semibold">
+                        Subject-Wise Analysis &amp; Recommendations (
+                        {subjectRecommendations.length})
+                      </h2>
+                      <span className={`text-[11px] ${t.muted}`}>
+                        Sorted from weakest to strongest
+                      </span>
+                    </div>
+
+                    {subjectRecommendations.length === 0 ? (
+                      <div
+                        className={`rounded-xl border p-6 text-xs ${t.card} ${t.muted}`}
+                      >
+                        No subject scores are available yet. Once your marks or
+                        exam results are added, personalized study
+                        recommendations will appear here.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {subjectRecommendations.map((item) => {
+                          const barColor =
+                            item.status === "High"
+                              ? "bg-[#E5252A]"
+                              : item.status === "Moderate"
+                                ? "bg-[#FF7A59]"
+                                : "bg-emerald-400";
+                          const badgeStyle =
+                            item.status === "High"
+                              ? "bg-[#E5252A]/15 text-[#ff6b5a] border-[#E5252A]/40"
+                              : item.status === "Moderate"
+                                ? "bg-[#FF7A59]/15 text-[#ffb09c] border-[#FF7A59]/40"
+                                : "bg-emerald-500/15 text-emerald-400 border-emerald-500/35";
+                          return (
+                            <div
+                              key={item.subject}
+                              className={`rounded-xl border p-5 space-y-3 ${t.card}`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <h3 className="text-sm font-bold truncate">
+                                    {item.subject}
+                                  </h3>
+                                  <p className={`text-[11px] ${t.muted}`}>
+                                    {item.faculty} · {item.source}
+                                  </p>
+                                </div>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold shrink-0 ${badgeStyle}`}
+                                >
+                                  {item.statusLabel}
+                                </span>
+                              </div>
+
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className={t.muted}>
+                                    Score / Marks
+                                  </span>
+                                  <span className="font-bold">
+                                    {item.marks}%
+                                    {item.gapToTarget > 0
+                                      ? ` (+${item.gapToTarget}% to target)`
+                                      : ""}
+                                  </span>
+                                </div>
+                                <div className="w-full h-2 rounded-full bg-neutral-800/80 overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${barColor}`}
+                                    style={{
+                                      width: `${Math.min(100, Math.max(0, item.marks))}%`,
+                                    }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap gap-3 text-[11px]">
+                                {item.attendance !== null && (
+                                  <span className={t.muted}>
+                                    Attendance:{" "}
+                                    <span className="font-semibold text-inherit">
+                                      {item.attendance}%
+                                    </span>
+                                  </span>
+                                )}
+                                {item.assignments !== null &&
+                                  item.assignments > 0 && (
+                                    <span className={t.muted}>
+                                      Homework:{" "}
+                                      <span className="font-semibold text-inherit">
+                                        {item.assignments}%
+                                      </span>
+                                    </span>
+                                  )}
+                                {item.scoreDrop > 0 && (
+                                  <span className="text-[#ff6b5a] font-semibold">
+                                    Drop: -{item.scoreDrop} pts
+                                  </span>
+                                )}
+                              </div>
+
+                              <div
+                                className={`rounded-lg border p-3 space-y-1.5 text-xs ${t.subCard}`}
+                              >
+                                <p className="font-semibold text-[11px] flex items-center gap-1.5">
+                                  <Lightbulb className="w-3.5 h-3.5 text-[#FF7A59]" />
+                                  How to Improve
+                                </p>
+                                <ul className="space-y-1 text-[11px] leading-relaxed">
+                                  {item.tips.map((tip, idx) => (
+                                    <li
+                                      key={idx}
+                                      className={`flex items-start gap-1.5 ${t.muted}`}
+                                    >
+                                      <span>•</span>
+                                      <span>{tip}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+
+                  <section className={`rounded-xl border p-5 space-y-3 ${t.card}`}>
+                    <div className="flex items-center gap-2">
+                      <TrendingUp className="w-4 h-4 text-emerald-400" />
+                      <h2 className="text-sm font-semibold">
+                        Your Weekly Action Plan
+                      </h2>
+                    </div>
+                    <ul className="space-y-2 text-xs">
+                      {weeklyActionPlan.map((step, i) => (
+                        <li
+                          key={i}
+                          className={`p-3 rounded-lg border flex items-start gap-2.5 ${t.subCard}`}
+                        >
+                          <span className="w-5 h-5 rounded-full bg-[#E5252A]/15 text-[#ff6b5a] font-bold text-[10px] flex items-center justify-center shrink-0">
+                            {i + 1}
+                          </span>
+                          <span className="leading-relaxed">{step}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                </div>
               )}
 
               {activeModule === "exams" && (
@@ -920,7 +1462,7 @@ export default function StudentDashboardPage() {
 
       <nav
         aria-label="Mobile navigation"
-        className={`md:hidden fixed bottom-0 inset-x-0 z-40 h-16 border-t grid grid-cols-4 ${t.side}`}
+        className={`md:hidden fixed bottom-0 inset-x-0 z-40 h-16 border-t grid grid-cols-5 ${t.side}`}
       >
         {MOBILE_NAV.map((item) => {
           const Icon = item.icon;
