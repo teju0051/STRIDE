@@ -12,7 +12,6 @@ import {
   FileSpreadsheet,
   TrendingDown,
   Layers,
-  ShieldCheck,
   ArrowUpRight,
   UploadCloud,
   Cpu,
@@ -60,18 +59,12 @@ export default function LandingPage() {
         <div className="absolute inset-0 pointer-events-none bg-black/15" />
 
         {/* Top Nav */}
-        {/* Top Nav */}
         <header className="relative z-10 w-full flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5 shrink-0">
+          <Link href="/" className="flex items-center shrink-0">
             <img
-              src="https://www.image2url.com/r2/default/images/1797905786835-18e76e67-8a57-4dd6-8a23-f71aef3f5c58.jpg"
-              alt="STRIDE Icon"
-              className="h-8 w-8 rounded-md object-contain shrink-0"
-            />
-            <img
-              src="https://www.image2url.com/r2/default/images/1797906070921-f9bd5e37-faa6-4812-965a-0db0c04c91a6.jpg"
+              src="https://www.image2url.com/r2/default/images/1797913755801-360cf856-7663-4cc7-803e-8e43246da5d8.png"
               alt="STRIDE Logo"
-              className="hidden sm:block h-7 w-auto rounded-md object-contain shrink-0"
+              className="h-9 sm:h-10 w-auto object-contain shrink-0"
             />
           </Link>
 
@@ -267,7 +260,7 @@ export default function LandingPage() {
                   Instant CSV &amp; Manual Entry
                 </h3>
                 <p className="mt-2 text-sm text-white/55 leading-relaxed">
-                  Drop in anonymized class sheets or add single recordsevery
+                  Drop in anonymized class sheets or add single records—every
                   chart and priority badge recalculates on the fly.
                 </p>
               </div>
@@ -313,7 +306,7 @@ export default function LandingPage() {
                 </h3>
                 <p className="mt-2 text-sm text-white/55 leading-relaxed">
                   Catches students whose grades are slipping across consecutive
-                  assessmentseven before they hit failing cutoffs.
+                  assessments—even before they hit failing cutoffs.
                 </p>
               </div>
 
@@ -473,7 +466,7 @@ export default function LandingPage() {
             </h2>
             <p className="mt-3 text-sm text-white/70">
               Jump straight into the Faculty, Admin, or Student workspace with
-              1-click demo accessno setup required.
+              1-click demo access—no setup required.
             </p>
           </div>
           <Link

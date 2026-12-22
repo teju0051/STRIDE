@@ -143,13 +143,15 @@ export default function LoginPage() {
       <div className="w-full lg:w-1/2 min-h-screen bg-black flex items-center justify-center px-6 py-12 sm:px-12">
         <div className="w-full max-w-[380px]">
           <div className="mb-6">
-            <Link href="/" className="inline-block mb-5">
-              <img
-                src="https://www.image2url.com/r2/default/images/1797906070921-f9bd5e37-faa6-4812-965a-0db0c04c91a6.jpg"
-                alt="STRIDE Logo"
-                className="h-9 w-auto rounded-md object-contain"
-              />
-            </Link>
+            <div className="flex justify-center mb-5">
+              <Link href="/" className="inline-block">
+                <img
+                  src="https://www.image2url.com/r2/default/images/1797906070921-f9bd5e37-faa6-4812-965a-0db0c04c91a6.jpg"
+                  alt="STRIDE Logo"
+                  className="h-10 w-auto rounded-md object-contain"
+                />
+              </Link>
+            </div>
             <h2 className="text-2xl font-bold tracking-tight text-white">
               Sign in
             </h2>
