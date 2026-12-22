@@ -42,11 +42,29 @@ import {
   Calendar,
   Lightbulb,
   Target,
+  Compass,
+  Lock,
+  PlayCircle,
+  Check,
   ShieldCheck,
 } from "lucide-react";
+import {
+  DEFAULT_LEARNING_TRACKS,
+  loadLearningTracks,
+  loadEligibilityOverrides,
+  loadStudentProgress,
+  saveStudentProgress,
+  recordAndGetLastLogin,
+  checkTrackEligibility,
+  formatTimestamp,
+  type LearningTrack,
+  type EligibilityOverrideMap,
+  type StudentTrackProgress,
+} from "@/lib/learningTracks";
 
 type StudentModuleKey =
   | "overview"
+  | "courses"
   | "recommendations"
   | "eligibility"
   | "attendance"
@@ -141,6 +159,7 @@ const NAV_ITEMS: {
   icon: React.ElementType;
 }[] = [
   { key: "overview", label: "Dashboard", icon: LayoutDashboard },
+  { key: "courses", label: "Courses", icon: Compass },
   { key: "recommendations", label: "Recommendations", icon: Lightbulb },
   { key: "eligibility", label: "Eligibility & Careers", icon: ShieldCheck },
   { key: "attendance", label: "Attendance & Lectures", icon: CalendarCheck },
@@ -699,6 +718,97 @@ export default function StudentDashboardPage() {
   const [notes, setNotes] = useState<MentoringNoteRow[]>([]);
   const [rules, setRules] = useState<RuleConfig>(DEFAULT_RULES);
 
+  // Courses, eligibility & resume tracking
+  const [tracks, setTracks] = useState<LearningTrack[]>(DEFAULT_LEARNING_TRACKS);
+  const [eligibilityOverrides, setEligibilityOverrides] =
+    useState<EligibilityOverrideMap>({});
+  const [trackProgress, setTrackProgress] = useState<StudentTrackProgress>({
+    lastTrackId: null,
+    lastOpenedAt: null,
+    tracks: {},
+  });
+  const [lastLoginAt, setLastLoginAt] = useState<string | null>(null);
+
+  const studentProgressKey = useMemo(
+    () => (studentCode || record?.id || studentEmail || "").trim().toLowerCase(),
+    [studentCode, record?.id, studentEmail],
+  );
+
+  useEffect(() => {
+    const syncTracks = () => {
+      setTracks(loadLearningTracks());
+      setEligibilityOverrides(loadEligibilityOverrides());
+    };
+    syncTracks();
+    window.addEventListener("storage", syncTracks);
+    return () => window.removeEventListener("storage", syncTracks);
+  }, [activeModule]);
+
+  useEffect(() => {
+    if (!studentProgressKey) return;
+    setTrackProgress(loadStudentProgress(studentProgressKey));
+  }, [studentProgressKey]);
+
+  const updateTrackProgress = (next: StudentTrackProgress) => {
+    setTrackProgress(next);
+    if (studentProgressKey) saveStudentProgress(studentProgressKey, next);
+  };
+
+  const handleOpenOrResumeTrack = (track: LearningTrack, moduleIdx?: number) => {
+    const prev = trackProgress.tracks[track.id] || {
+      lastModuleIndex: 0,
+      completedModules: [],
+      lastOpenedAt: null,
+    };
+    const nextIdx =
+      typeof moduleIdx === "number" ? moduleIdx : prev.lastModuleIndex;
+    const nowIso = new Date().toISOString();
+    updateTrackProgress({
+      lastTrackId: track.id,
+      lastOpenedAt: nowIso,
+      tracks: {
+        ...trackProgress.tracks,
+        [track.id]: {
+          ...prev,
+          lastModuleIndex: Math.min(
+            Math.max(0, nextIdx),
+            Math.max(0, track.modules.length - 1),
+          ),
+          lastOpenedAt: nowIso,
+        },
+      },
+    });
+    window.open(track.url, "_blank", "noopener,noreferrer");
+  };
+
+  const handleToggleModuleComplete = (track: LearningTrack, idx: number) => {
+    const prev = trackProgress.tracks[track.id] || {
+      lastModuleIndex: 0,
+      completedModules: [],
+      lastOpenedAt: null,
+    };
+    const exists = prev.completedModules.includes(idx);
+    const completed = exists
+      ? prev.completedModules.filter((i) => i !== idx)
+      : [...prev.completedModules, idx].sort((a, b) => a - b);
+    const nextStopped = !exists
+      ? Math.min(idx + 1, Math.max(0, track.modules.length - 1))
+      : idx;
+    const nowIso = new Date().toISOString();
+    updateTrackProgress({
+      lastTrackId: track.id,
+      lastOpenedAt: nowIso,
+      tracks: {
+        ...trackProgress.tracks,
+        [track.id]: {
+          lastModuleIndex: nextStopped,
+          completedModules: completed,
+          lastOpenedAt: nowIso,
+        },
+      },
+    });
+  };
+
   const fetchAttendanceForStudent = async (
     targetId: string,
     subjectFacultyMap: Map<string, string>,
@@ -876,6 +986,10 @@ export default function StudentDashboardPage() {
       const profileRow = (prof as ProfileRow | null) || null;
       setStudentCode(profileRow?.student_code || null);
       setBatchName(profileRow?.batch_name || null);
+      const loginKey = (profileRow?.student_code || email).trim().toLowerCase();
+      setLastLoginAt(
+        recordAndGetLastLogin(loginKey, current.user.last_sign_in_at),
+      );
 
       await loadStudentData(email, profileRow);
       if (!active) return;
@@ -1493,6 +1607,36 @@ export default function StudentDashboardPage() {
       accent: "text-amber-400 bg-amber-500/15",
       onClick: () => setActiveModule("exams"),
     },
+    {
+      label: "Notes",
+      icon: MessageSquareText,
+      accent: "text-[#E5252A] bg-[#E5252A]/15",
+      onClick: () => setActiveModule("notes"),
+    },
+    {
+      label: "Courses",
+      icon: Compass,
+      accent: "text-emerald-400 bg-emerald-500/15",
+      onClick: () => setActiveModule("courses"),
+    },
+    {
+      label: "Tips",
+      icon: Lightbulb,
+      accent: "text-[#FF7A59] bg-[#FF7A59]/15",
+      onClick: () => setActiveModule("recommendations"),
+    },
+    {
+      label: "Eligibility",
+      icon: ShieldCheck,
+      accent: "text-violet-400 bg-violet-500/15",
+      onClick: () => setActiveModule("eligibility"),
+    },
+    {
+      label: "Subjects",
+      icon: BookOpen,
+      accent: "text-sky-400 bg-sky-500/15",
+      onClick: () => setActiveModule("subjects"),
+    },
   ];
 
   const priorityColor =
@@ -1716,7 +1860,7 @@ export default function StudentDashboardPage() {
                     {record.id || studentCode || "Student"}
                   </span>
                 </div>
-                <div className="grid grid-cols-4 gap-y-3 gap-x-2">
+                <div className="grid grid-cols-3 gap-y-3 gap-x-2">
                   {mobileQuickActions.map((item) => {
                     const Icon = item.icon;
                     return (
@@ -1909,8 +2053,336 @@ export default function StudentDashboardPage() {
                   </button>
                 </section>
               )}
+
+              {(() => {
+                const enabledTracks = tracks.filter((tr) => tr.enabled);
+                const resumeTrack =
+                  enabledTracks.find(
+                    (tr) => tr.id === trackProgress.lastTrackId,
+                  ) || enabledTracks[0];
+                if (!resumeTrack) return null;
+                const elig = checkTrackEligibility({
+                  studentId: record?.id || studentCode || "",
+                  studentEmail,
+                  attendance: attendanceSummary.percentage,
+                  track: resumeTrack,
+                  overrides: eligibilityOverrides,
+                });
+                const prog = trackProgress.tracks[resumeTrack.id];
+                const stoppedIdx = prog?.lastModuleIndex ?? 0;
+                const stoppedName =
+                  resumeTrack.modules[stoppedIdx] || resumeTrack.modules[0];
+                return (
+                  <section
+                    className={`rounded-xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${t.card}`}
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <PlayCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <h2 className="text-sm font-semibold">
+                          {prog
+                            ? `Continue: ${resumeTrack.title}`
+                            : `Start Course: ${resumeTrack.title}`}
+                        </h2>
+                        <span className={`text-[11px] ${t.muted}`}>
+                          Last login: {formatTimestamp(lastLoginAt)}
+                        </span>
+                      </div>
+                      <p className={`text-xs ${t.muted}`}>
+                        {elig.eligible
+                          ? `Resume at module ${stoppedIdx + 1}: ${stoppedName}`
+                          : elig.reason}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveModule("courses")}
+                      className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border text-xs font-semibold cursor-pointer shrink-0 transition ${t.btnGhost}`}
+                    >
+                      {elig.eligible ? "Open Courses" : "Check Eligibility"}
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  </section>
+                );
+              })()}
             </>
           )}
+
+          {/* COURSES (Resume + Eligibility + Last Login) */}
+          {activeModule === "courses" && (() => {
+            const visibleTracks = tracks.filter((tr) => tr.enabled);
+            const activeResumeTrack =
+              visibleTracks.find((tr) => tr.id === trackProgress.lastTrackId) ||
+              null;
+            const resumeProg = activeResumeTrack
+              ? trackProgress.tracks[activeResumeTrack.id]
+              : undefined;
+            const resumeEligible = activeResumeTrack
+              ? checkTrackEligibility({
+                  studentId: record?.id || studentCode || "",
+                  studentEmail,
+                  attendance: attendanceSummary.percentage,
+                  track: activeResumeTrack,
+                  overrides: eligibilityOverrides,
+                }).eligible
+              : false;
+            const completedTotal = visibleTracks.reduce(
+              (acc, tr) =>
+                acc + (trackProgress.tracks[tr.id]?.completedModules.length || 0),
+              0,
+            );
+            const modulesTotal = visibleTracks.reduce(
+              (acc, tr) => acc + tr.modules.length,
+              0,
+            );
+
+            return (
+              <div className="space-y-5">
+                <section className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  <div className={`rounded-xl border p-4 ${t.card}`}>
+                    <span className={`text-xs ${t.muted}`}>Last Login</span>
+                    <p className="text-sm font-bold mt-2">
+                      {formatTimestamp(lastLoginAt)}
+                    </p>
+                  </div>
+                  <div className={`rounded-xl border p-4 ${t.card}`}>
+                    <span className={`text-xs ${t.muted}`}>
+                      Last Course Activity
+                    </span>
+                    <p className="text-sm font-bold mt-2 text-[#FF7A59]">
+                      {trackProgress.lastOpenedAt
+                        ? formatTimestamp(trackProgress.lastOpenedAt)
+                        : "Not started yet"}
+                    </p>
+                  </div>
+                  <div className={`rounded-xl border p-4 ${t.card}`}>
+                    <span className={`text-xs ${t.muted}`}>
+                      Overall Progress
+                    </span>
+                    <p className="text-sm font-bold mt-2 text-emerald-400">
+                      {completedTotal} / {modulesTotal} modules completed
+                    </p>
+                  </div>
+                </section>
+
+                {activeResumeTrack && resumeEligible && (
+                  <section className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1 min-w-0">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-400">
+                        Resume Where You Left Off
+                      </p>
+                      <h2 className="text-base font-bold">
+                        {activeResumeTrack.title}
+                      </h2>
+                      <p className={`text-xs ${t.muted}`}>
+                        Stopped at Module{" "}
+                        {(resumeProg?.lastModuleIndex ?? 0) + 1}:{" "}
+                        <span className="font-semibold text-inherit">
+                          {activeResumeTrack.modules[
+                            resumeProg?.lastModuleIndex ?? 0
+                          ] || activeResumeTrack.modules[0]}
+                        </span>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleOpenOrResumeTrack(
+                          activeResumeTrack,
+                          resumeProg?.lastModuleIndex ?? 0,
+                        )
+                      }
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#E5252A] hover:bg-[#CC1E23] text-white text-xs font-semibold cursor-pointer shrink-0 transition"
+                    >
+                      <PlayCircle className="w-4 h-4" />
+                      Resume Course
+                    </button>
+                  </section>
+                )}
+
+                {visibleTracks.length === 0 ? (
+                  <div
+                    className={`rounded-xl border p-6 text-xs ${t.card} ${t.muted}`}
+                  >
+                    No courses are currently enabled by your faculty.
+                  </div>
+                ) : (
+                  <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {visibleTracks.map((tr) => {
+                      const elig = checkTrackEligibility({
+                        studentId: record?.id || studentCode || "",
+                        studentEmail,
+                        attendance: attendanceSummary.percentage,
+                        track: tr,
+                        overrides: eligibilityOverrides,
+                      });
+                      const prog = trackProgress.tracks[tr.id] || {
+                        lastModuleIndex: 0,
+                        completedModules: [],
+                        lastOpenedAt: null,
+                      };
+                      const pct = tr.modules.length
+                        ? Math.round(
+                            (prog.completedModules.length / tr.modules.length) *
+                              100,
+                          )
+                        : 0;
+                      const currentModuleName =
+                        tr.modules[prog.lastModuleIndex] || tr.modules[0];
+
+                      return (
+                        <div
+                          key={tr.id}
+                          className={`rounded-xl border p-5 flex flex-col justify-between gap-4 ${t.card}`}
+                        >
+                          <div className="space-y-3">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <h3 className="text-sm font-bold truncate">
+                                  {tr.title}
+                                </h3>
+                                <p className={`text-[11px] ${t.muted}`}>
+                                  {tr.category}
+                                  {prog.lastOpenedAt
+                                    ? ` · Last opened ${formatTimestamp(prog.lastOpenedAt)}`
+                                    : ""}
+                                </p>
+                              </div>
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                                  elig.eligible
+                                    ? "bg-emerald-500/15 text-emerald-400"
+                                    : "bg-[#E5252A]/15 text-[#ff6b5a]"
+                                }`}
+                              >
+                                {elig.eligible ? (
+                                  "Eligible"
+                                ) : (
+                                  <>
+                                    <Lock className="w-3 h-3" /> Locked
+                                  </>
+                                )}
+                              </span>
+                            </div>
+
+                            <p className={`text-xs leading-relaxed ${t.muted}`}>
+                              {tr.description}
+                            </p>
+
+                            {elig.eligible ? (
+                              <>
+                                <div className="space-y-1">
+                                  <div className="flex justify-between text-[11px]">
+                                    <span className={t.muted}>Progress</span>
+                                    <span className="font-semibold">
+                                      {prog.completedModules.length}/
+                                      {tr.modules.length} ({pct}%)
+                                    </span>
+                                  </div>
+                                  <div
+                                    className={`w-full h-2 rounded-full overflow-hidden ${t.track}`}
+                                  >
+                                    <div
+                                      className="h-full rounded-full bg-emerald-400 transition-all duration-300"
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                </div>
+
+                                <div
+                                  className={`rounded-lg border p-2.5 max-h-48 overflow-y-auto space-y-1 ${t.subCard}`}
+                                >
+                                  {tr.modules.map((mod, idx) => {
+                                    const done =
+                                      prog.completedModules.includes(idx);
+                                    const isCurrent =
+                                      prog.lastModuleIndex === idx;
+                                    return (
+                                      <button
+                                        key={mod}
+                                        type="button"
+                                        onClick={() =>
+                                          handleToggleModuleComplete(tr, idx)
+                                        }
+                                        className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left text-[11px] cursor-pointer transition ${
+                                          isCurrent
+                                            ? "bg-[#E5252A]/10 text-[#ff6b5a] font-semibold"
+                                            : "hover:bg-neutral-500/10"
+                                        }`}
+                                      >
+                                        <span className="flex items-center gap-2 min-w-0">
+                                          <span
+                                            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                                              done
+                                                ? "bg-emerald-500 border-emerald-500 text-white"
+                                                : "border-neutral-600"
+                                            }`}
+                                          >
+                                            {done && (
+                                              <Check className="w-3 h-3" />
+                                            )}
+                                          </span>
+                                          <span
+                                            className={`truncate ${
+                                              done
+                                                ? "line-through opacity-70"
+                                                : ""
+                                            }`}
+                                          >
+                                            {idx + 1}. {mod}
+                                          </span>
+                                        </span>
+                                        {isCurrent && !done && (
+                                          <span className="text-[10px] shrink-0">
+                                            Stopped here
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            ) : (
+                              <div
+                                className={`rounded-lg border p-3 text-xs space-y-1 border-[#E5252A]/35 bg-[#E5252A]/10`}
+                              >
+                                <p className="font-semibold text-[#ff6b5a] flex items-center gap-1.5">
+                                  <Lock className="w-3.5 h-3.5" /> Not Yet
+                                  Eligible
+                                </p>
+                                <p className={`text-[11px] ${t.muted}`}>
+                                  {elig.reason}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+
+                          {elig.eligible && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleOpenOrResumeTrack(
+                                  tr,
+                                  prog.lastModuleIndex,
+                                )
+                              }
+                              className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg bg-[#E5252A] hover:bg-[#CC1E23] text-white text-xs font-semibold cursor-pointer transition"
+                            >
+                              <PlayCircle className="w-4 h-4" />
+                              {prog.lastOpenedAt
+                                ? `Resume: ${currentModuleName}`
+                                : "Start Course"}
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </section>
+                )}
+              </div>
+            );
+          })()}
 
           {/* ELIGIBILITY, HIGHER ED & PLACEMENTS */}
           {activeModule === "eligibility" && (

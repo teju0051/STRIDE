@@ -41,7 +41,21 @@ import {
   Upload,
   FileDown,
   Eye,
+  Compass,
+  Plus,
+  Trash2,
+  RotateCcw,
 } from "lucide-react";
+import {
+  DEFAULT_LEARNING_TRACKS,
+  loadLearningTracks,
+  saveLearningTracks,
+  loadEligibilityOverrides,
+  saveEligibilityOverrides,
+  checkTrackEligibility,
+  type LearningTrack,
+  type EligibilityOverrideMap,
+} from "@/lib/learningTracks";
 
 type FacultyModuleKey =
   | "overview"
@@ -49,6 +63,7 @@ type FacultyModuleKey =
   | "attendance"
   | "exams"
   | "subjects"
+  | "courses"
   | "eligibility"
   | "reports";
 
@@ -128,6 +143,7 @@ const NAV_ITEMS: {
   { key: "attendance", label: "Attendance", icon: CalendarCheck },
   { key: "exams", label: "Examination & Results", icon: Award },
   { key: "subjects", label: "Assigned Subjects", icon: BookMarked },
+  { key: "courses", label: "Courses & Access", icon: Compass },
   { key: "eligibility", label: "Eligibility & Placements", icon: ShieldCheck },
   { key: "reports", label: "Reports & Analytics", icon: BarChart3 },
 ];
@@ -404,6 +420,45 @@ export default function FacultyDashboardPage() {
   const [attBatchFilter, setAttBatchFilter] = useState("ALL");
   const [attSubjectFilter, setAttSubjectFilter] = useState("ALL");
   const [attSearch, setAttSearch] = useState("");
+
+  // Learning tracks & eligibility management
+  const [tracks, setTracks] = useState<LearningTrack[]>(DEFAULT_LEARNING_TRACKS);
+  const [eligibilityOverrides, setEligibilityOverrides] =
+    useState<EligibilityOverrideMap>({});
+  const [newTrackTitle, setNewTrackTitle] = useState("");
+  const [newTrackCategory, setNewTrackCategory] = useState("Programming");
+  const [newTrackUrl, setNewTrackUrl] = useState("");
+  const [newTrackMinAtt, setNewTrackMinAtt] = useState("0");
+  const [newTrackModules, setNewTrackModules] = useState("");
+
+  useEffect(() => {
+    setTracks(loadLearningTracks());
+    setEligibilityOverrides(loadEligibilityOverrides());
+  }, []);
+
+  const updateTracks = (next: LearningTrack[]) => {
+    setTracks(next);
+    saveLearningTracks(next);
+  };
+
+  const setStudentAccessOverride = (
+    studentId: string,
+    mode: "auto" | "grant" | "revoke",
+  ) => {
+    const key = studentId.trim().toUpperCase();
+    const next: EligibilityOverrideMap = { ...eligibilityOverrides };
+    if (mode === "auto") delete next[key];
+    else next[key] = mode;
+    setEligibilityOverrides(next);
+    saveEligibilityOverrides(next);
+    notify(
+      mode === "grant"
+        ? `Granted course access to ${key}`
+        : mode === "revoke"
+          ? `Paused course access for ${key}`
+          : `Reset ${key} to automatic attendance rule`,
+    );
+  };
 
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [subjects, setSubjects] = useState<SubjectRow[]>([]);
@@ -1971,6 +2026,334 @@ export default function FacultyDashboardPage() {
                 </tr>
               )),
             })}
+
+          {activeModule === "courses" && (
+            <div className="space-y-5">
+              <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div
+                  className={`lg:col-span-8 rounded-xl border p-5 space-y-3 text-xs ${t.card}`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-bold text-sm">
+                        Manage Student Courses &amp; Access Rules
+                      </h2>
+                      <p className={`text-[11px] ${t.muted}`}>
+                        Enable, remove, add URLs, or set minimum attendance %
+                        required for eligible students to view &amp; resume
+                        courses.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateTracks(DEFAULT_LEARNING_TRACKS);
+                        notify("Restored Python, Java, C++, and AWS tracks");
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${t.btnGhost}`}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Reset Defaults
+                    </button>
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const cleanTitle = newTrackTitle.trim();
+                      const cleanUrl = newTrackUrl.trim();
+                      if (!cleanTitle || !cleanUrl) {
+                        return notify("Enter both title and URL");
+                      }
+                      const mods = newTrackModules
+                        .split(",")
+                        .map((m) => m.trim())
+                        .filter(Boolean);
+                      const created: LearningTrack = {
+                        id: `${cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now()}`,
+                        title: cleanTitle,
+                        category: newTrackCategory.trim() || "General",
+                        url: cleanUrl,
+                        description: `Faculty-curated ${cleanTitle} track.`,
+                        modules:
+                          mods.length > 0
+                            ? mods
+                            : [
+                                "Introduction & Overview",
+                                "Core Concepts",
+                                "Hands-on Practice",
+                                "Mini Project & Review",
+                              ],
+                        minAttendance: Math.min(
+                          100,
+                          Math.max(0, Number(newTrackMinAtt) || 0),
+                        ),
+                        enabled: true,
+                      };
+                      updateTracks([...tracks, created]);
+                      setNewTrackTitle("");
+                      setNewTrackUrl("");
+                      setNewTrackMinAtt("0");
+                      setNewTrackModules("");
+                      notify(`Added course: ${cleanTitle}`);
+                    }}
+                    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1"
+                  >
+                    <input
+                      required
+                      value={newTrackTitle}
+                      onChange={(e) => setNewTrackTitle(e.target.value)}
+                      placeholder="Course Title (e.g. SQL)"
+                      className={`px-3 py-2 rounded-lg border ${t.input}`}
+                    />
+                    <input
+                      required
+                      type="url"
+                      value={newTrackUrl}
+                      onChange={(e) => setNewTrackUrl(e.target.value)}
+                      placeholder="https://www.w3schools.com/..."
+                      className={`px-3 py-2 rounded-lg border ${t.input}`}
+                    />
+                    <input
+                      value={newTrackModules}
+                      onChange={(e) => setNewTrackModules(e.target.value)}
+                      placeholder="Modules (comma-separated)"
+                      className={`px-3 py-2 rounded-lg border ${t.input}`}
+                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={newTrackMinAtt}
+                        onChange={(e) => setNewTrackMinAtt(e.target.value)}
+                        title="Minimum Attendance %"
+                        placeholder="Min Att%"
+                        className={`w-20 px-2.5 py-2 rounded-lg border ${t.input}`}
+                      />
+                      <button className="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-[#E5252A] hover:bg-[#CC1E23] text-white font-semibold cursor-pointer">
+                        <Plus className="w-3.5 h-3.5" /> Add
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                <div
+                  className={`lg:col-span-4 rounded-xl border p-5 flex flex-col justify-between ${t.card}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className={`text-xs font-medium ${t.muted}`}>
+                      Active Courses
+                    </span>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400">
+                      Student Portal
+                    </span>
+                  </div>
+                  <p className="text-4xl font-bold mt-2 text-emerald-400">
+                    {tracks.filter((tr) => tr.enabled).length} / {tracks.length}
+                  </p>
+                  <p className={`text-[11px] mt-2 ${t.muted}`}>
+                    Overrides set: {Object.keys(eligibilityOverrides).length}{" "}
+                    student(s)
+                  </p>
+                </div>
+              </section>
+
+              <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {tracks.map((tr) => (
+                  <div
+                    key={tr.id}
+                    className={`rounded-xl border p-5 space-y-3 text-xs ${t.card}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-bold truncate">
+                            {tr.title}
+                          </h3>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              tr.enabled
+                                ? "bg-emerald-500/15 text-emerald-400"
+                                : "bg-neutral-500/20 text-neutral-400"
+                            }`}
+                          >
+                            {tr.enabled ? "Visible" : "Hidden"}
+                          </span>
+                        </div>
+                        <p className={`text-[11px] mt-0.5 ${t.muted}`}>
+                          {tr.category} · {tr.modules.length} checkpoints
+                        </p>
+                      </div>
+                      <a
+                        href={tr.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold shrink-0 ${t.btnGhost}`}
+                      >
+                        Open <ArrowUpRight className="w-3 h-3" />
+                      </a>
+                    </div>
+
+                    <p className={`text-[11px] leading-relaxed ${t.muted}`}>
+                      {tr.description}
+                    </p>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-inherit">
+                      <label className="inline-flex items-center gap-2 text-[11px]">
+                        <span className={t.muted}>Min Attendance %</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={tr.minAttendance}
+                          onChange={(e) => {
+                            const val = Math.min(
+                              100,
+                              Math.max(0, Number(e.target.value) || 0),
+                            );
+                            updateTracks(
+                              tracks.map((item) =>
+                                item.id === tr.id
+                                  ? { ...item, minAttendance: val }
+                                  : item,
+                              ),
+                            );
+                          }}
+                          className={`w-16 px-2 py-1 rounded border ${t.input}`}
+                        />
+                      </label>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateTracks(
+                              tracks.map((item) =>
+                                item.id === tr.id
+                                  ? { ...item, enabled: !item.enabled }
+                                  : item,
+                              ),
+                            );
+                            notify(
+                              tr.enabled
+                                ? `Hidden ${tr.title} from students`
+                                : `Enabled ${tr.title} for eligible students`,
+                            );
+                          }}
+                          className={`px-3 py-1 rounded-lg border font-semibold cursor-pointer ${t.btnGhost}`}
+                        >
+                          {tr.enabled ? "Hide" : "Enable"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateTracks(tracks.filter((x) => x.id !== tr.id));
+                            notify(`Removed ${tr.title}`);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#E5252A]/40 text-[#ff6b5a] hover:bg-[#E5252A]/10 font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Remove
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </section>
+
+              <section className={`rounded-xl border overflow-x-auto ${t.card}`}>
+                <div className="p-4 border-b border-inherit flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold">
+                      Student Eligibility Control ({analyzedStudents.length})
+                    </h2>
+                    <p className={`text-[11px] ${t.muted}`}>
+                      Auto follows each course&apos;s minimum attendance %. Use
+                      Grant or Pause to override individually.
+                    </p>
+                  </div>
+                </div>
+                <table className="w-full text-left text-xs">
+                  <thead className={`border-b border-neutral-800 ${t.muted}`}>
+                    <tr>
+                      <th className="p-3">Student</th>
+                      <th className="p-3">Batch / Subject</th>
+                      <th className="p-3">Attendance</th>
+                      <th className="p-3">Access Status</th>
+                      <th className="p-3">Override</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-800/70">
+                    {analyzedStudents.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className={`p-6 text-center ${t.muted}`}>
+                          No student records yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      analyzedStudents.map((s) => {
+                        const key = s.id.trim().toUpperCase();
+                        const currentOverride =
+                          eligibilityOverrides[key] || "auto";
+                        const sampleTrack =
+                          tracks.find((tr) => tr.enabled) || tracks[0];
+                        const status = sampleTrack
+                          ? checkTrackEligibility({
+                              studentId: s.id,
+                              studentEmail: s.student_email,
+                              attendance: s.attendance,
+                              track: sampleTrack,
+                              overrides: eligibilityOverrides,
+                            })
+                          : { eligible: true, reason: "Open" };
+                        return (
+                          <tr key={s.id}>
+                            <td className="p-3">
+                              <p className="font-semibold">
+                                {resolveStudentName(s)}
+                              </p>
+                              <p className={`text-[10px] ${t.muted}`}>{s.id}</p>
+                            </td>
+                            <td className="p-3">
+                              {s.batch_name} · {s.subject}
+                            </td>
+                            <td className="p-3 font-bold">{s.attendance}%</td>
+                            <td
+                              className={`p-3 font-semibold ${
+                                status.eligible
+                                  ? "text-emerald-400"
+                                  : "text-[#E5252A]"
+                              }`}
+                            >
+                              {status.eligible ? "Eligible" : "Locked"}
+                            </td>
+                            <td className="p-3">
+                              <select
+                                value={currentOverride}
+                                onChange={(e) =>
+                                  setStudentAccessOverride(
+                                    s.id,
+                                    e.target.value as
+                                      | "auto"
+                                      | "grant"
+                                      | "revoke",
+                                  )
+                                }
+                                className={`px-2 py-1 rounded border ${t.input}`}
+                              >
+                                <option value="auto">Auto (Attendance)</option>
+                                <option value="grant">Grant Access</option>
+                                <option value="revoke">Pause Access</option>
+                              </select>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </section>
+            </div>
+          )}
 
           {activeModule === "eligibility" && (
             <FacultyEligibilityModule
