@@ -60,14 +60,19 @@ export default function LandingPage() {
         <div className="absolute inset-0 pointer-events-none bg-black/15" />
 
         {/* Top Nav */}
+        {/* Top Nav */}
         <header className="relative z-10 w-full flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="w-6 h-6 rounded-md bg-white text-black flex items-center justify-center font-black text-xs tracking-tighter">
-              S
-            </div>
-            <span className="text-sm font-semibold tracking-tight text-white">
-              STRIDE
-            </span>
+          <Link href="/" className="flex items-center gap-2.5 shrink-0">
+            <img
+              src="https://www.image2url.com/r2/default/images/1797905786835-18e76e67-8a57-4dd6-8a23-f71aef3f5c58.jpg"
+              alt="STRIDE Icon"
+              className="h-8 w-8 rounded-md object-contain shrink-0"
+            />
+            <img
+              src="https://www.image2url.com/r2/default/images/1797906070921-f9bd5e37-faa6-4812-965a-0db0c04c91a6.jpg"
+              alt="STRIDE Logo"
+              className="hidden sm:block h-7 w-auto rounded-md object-contain shrink-0"
+            />
           </Link>
 
           <nav className="hidden md:flex items-center gap-8">
@@ -84,7 +89,7 @@ export default function LandingPage() {
 
           <Link
             href="/login"
-            className="inline-flex items-center gap-2 text-xs font-medium text-white/90 hover:text-white transition"
+            className="inline-flex items-center gap-2 text-xs font-medium text-white/90 hover:text-white transition shrink-0"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-white" />
             Log In

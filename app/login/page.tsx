@@ -75,7 +75,7 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen w-full bg-black text-white flex flex-col lg:flex-row">
       {/* ================================================================ */}
-      {/* LEFT 50%  AURORA WAVE PANEL                                     */}
+      {/* LEFT 50%  AURORA WAVE PANEL                                      */}
       {/* ================================================================ */}
       <div className="relative w-full lg:w-1/2 min-h-[320px] lg:min-h-screen overflow-hidden bg-[#060507] flex flex-col justify-between p-8 sm:p-10 lg:p-12 select-none">
         <div className="absolute inset-0 pointer-events-none overflow-hidden">
@@ -138,11 +138,18 @@ export default function LoginPage() {
       </div>
 
       {/* ================================================================ */}
-      {/* RIGHT 50%  PURE BLACK AUTH PANEL                                */}
+      {/* RIGHT 50%  PURE BLACK AUTH PANEL                                 */}
       {/* ================================================================ */}
       <div className="w-full lg:w-1/2 min-h-screen bg-black flex items-center justify-center px-6 py-12 sm:px-12">
         <div className="w-full max-w-[380px]">
           <div className="mb-6">
+            <Link href="/" className="inline-block mb-5">
+              <img
+                src="https://www.image2url.com/r2/default/images/1797906070921-f9bd5e37-faa6-4812-965a-0db0c04c91a6.jpg"
+                alt="STRIDE Logo"
+                className="h-9 w-auto rounded-md object-contain"
+              />
+            </Link>
             <h2 className="text-2xl font-bold tracking-tight text-white">
               Sign in
             </h2>
@@ -218,7 +225,7 @@ export default function LoginPage() {
           <p className="mt-5 text-[11px] text-neutral-500 leading-relaxed">
             By continuing, you agree to the{" "}
             <span className="underline text-neutral-400">Terms of Service</span>
-            . Decision-support tool only — all student records are anonymized.
+            . Decision-support tool only all student records are anonymized.
           </p>
         </div>
       </div>

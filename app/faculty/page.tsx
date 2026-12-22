@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -361,7 +367,10 @@ export default function FacultyDashboardPage() {
       setActiveModuleState(target);
     };
 
-    const initialRaw = window.location.hash.replace(/^#/, "") as FacultyModuleKey;
+    const initialRaw = window.location.hash.replace(
+      /^#/,
+      "",
+    ) as FacultyModuleKey;
     if (validModuleKeys.has(initialRaw)) {
       setActiveModuleState(initialRaw);
     } else {
@@ -375,6 +384,7 @@ export default function FacultyDashboardPage() {
       window.removeEventListener("hashchange", syncFromHash);
     };
   }, [validModuleKeys]);
+
   const [toast, setToast] = useState<string | null>(null);
   const [chartAnimKey, setChartAnimKey] = useState(1);
   const [search, setSearch] = useState("");
@@ -850,6 +860,38 @@ export default function FacultyDashboardPage() {
     grid: isDark ? "#232329" : "#EAECEF",
   };
 
+  const mobileQuickActions: {
+    label: string;
+    icon: React.ElementType;
+    accent: string;
+    onClick: () => void;
+  }[] = [
+    {
+      label: "Exams",
+      icon: Award,
+      accent: "text-amber-400 bg-amber-500/15",
+      onClick: () => setActiveModule("exams"),
+    },
+    {
+      label: "Subjects",
+      icon: BookMarked,
+      accent: "text-sky-400 bg-sky-500/15",
+      onClick: () => setActiveModule("subjects"),
+    },
+    {
+      label: "Upload CSV",
+      icon: Upload,
+      accent: "text-[#E5252A] bg-[#E5252A]/15",
+      onClick: () => csvInputRef.current?.click(),
+    },
+    {
+      label: "Sample CSV",
+      icon: FileDown,
+      accent: "text-emerald-400 bg-emerald-500/15",
+      onClick: downloadSampleCsv,
+    },
+  ];
+
   const renderModuleShell = (config: {
     formTitle: string;
     countLabel: string;
@@ -917,6 +959,14 @@ export default function FacultyDashboardPage() {
 
   return (
     <div className={`min-h-screen w-full flex ${t.page}`}>
+      <input
+        ref={csvInputRef}
+        type="file"
+        accept=".csv"
+        onChange={handleCsvUpload}
+        className="hidden"
+      />
+
       <aside
         aria-label="Faculty navigation"
         className={`hidden md:flex flex-col fixed inset-y-0 left-0 z-30 border-r transition-all duration-300 ${t.side} ${
@@ -995,13 +1045,6 @@ export default function FacultyDashboardPage() {
             )}
             {(quickActionsOpen || sidebarCollapsed) && (
               <div className="space-y-1">
-                <input
-                  ref={csvInputRef}
-                  type="file"
-                  accept=".csv"
-                  onChange={handleCsvUpload}
-                  className="hidden"
-                />
                 <button
                   type="button"
                   onClick={() => csvInputRef.current?.click()}
@@ -1094,30 +1137,64 @@ export default function FacultyDashboardPage() {
       <div
         className={`flex-1 min-w-0 pb-20 md:pb-8 transition-all duration-300 ${sidebarCollapsed ? "md:ml-[76px]" : "md:ml-60"}`}
       >
-        <header className="px-5 py-4 border-b border-neutral-800/60 flex items-center justify-between gap-3">
+        <header className="px-4 sm:px-5 py-4 border-b border-neutral-800/60 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-xl font-bold truncate">Hi, {facultyName}</h1>
+            <h1 className="text-lg sm:text-xl font-bold truncate">
+              Hi, {facultyName}
+            </h1>
             <p className={`text-xs truncate ${t.muted}`}>
               {NAV_ITEMS.find((i) => i.key === activeModule)?.label} ·
-              Decision-support only (no automated decisions)
+              Decision-support only
             </p>
           </div>
-          <select
-            value={activeModule}
-            onChange={(e) =>
-              setActiveModule(e.target.value as FacultyModuleKey)
-            }
-            className={`md:hidden px-3 py-2 rounded-lg border text-xs ${t.input}`}
-          >
-            {NAV_ITEMS.map((i) => (
-              <option key={i.key} value={i.key}>
-                {i.label}
-              </option>
-            ))}
-          </select>
+
+          <div className="md:hidden flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveModule("overview");
+                setSearch("High");
+              }}
+              aria-label="Needs Help Alerts"
+              title="Needs Help"
+              className={`relative p-2 rounded-lg border cursor-pointer shrink-0 ${t.btnGhost}`}
+            >
+              <Bell className="w-4 h-4" />
+              {stats.high > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#E5252A] text-white text-[9px] font-bold flex items-center justify-center">
+                  {stats.high}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsDark((d) => !d)}
+              aria-label="Toggle theme"
+              title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              className={`p-2 rounded-lg border cursor-pointer shrink-0 ${t.btnGhost}`}
+            >
+              {isDark ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-[#E5252A]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await signOutUser();
+                router.push("/login");
+              }}
+              aria-label="Log out"
+              title="Log out"
+              className="p-2 rounded-lg border border-[#E5252A]/40 bg-[#E5252A]/10 text-[#E5252A] hover:bg-[#E5252A]/20 cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </header>
 
-        <main className="p-5 space-y-5">
+        <main className="p-4 sm:p-5 space-y-5">
           {toast && (
             <div className="px-4 py-2.5 rounded-xl bg-[#E5252A]/15 border border-[#E5252A]/40 text-xs text-[#ff6b5a]">
               {toast}
@@ -1126,6 +1203,45 @@ export default function FacultyDashboardPage() {
 
           {activeModule === "overview" && (
             <>
+              {/* Mobile-Only Banking-Style Quick Actions (4 icons per row) */}
+              <section
+                aria-label="Quick actions"
+                className={`md:hidden rounded-xl border p-3.5 space-y-3 ${t.card}`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold">Quick Actions</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule("reports")}
+                    className={`text-[11px] font-medium cursor-pointer ${t.muted}`}
+                  >
+                    Reports →
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-y-3 gap-x-2">
+                  {mobileQuickActions.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.label}
+                        type="button"
+                        onClick={item.onClick}
+                        className="flex flex-col items-center justify-center gap-1.5 cursor-pointer group"
+                      >
+                        <span
+                          className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-transform active:scale-95 ${item.accent}`}
+                        >
+                          <Icon className="w-5 h-5" />
+                        </span>
+                        <span className="text-[10px] font-medium truncate max-w-full">
+                          {item.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div className={`rounded-xl border p-4 ${t.card}`}>
                   <span className={`text-xs ${t.muted}`}>Total Students</span>
@@ -1752,10 +1868,12 @@ export default function FacultyDashboardPage() {
                     <option value="">Select Subject / Exam</option>
                     {(() => {
                       const names = Array.from(
-                        new Set([
-                          ...mySubjects.map((s) => s.name),
-                          ...students.map((s) => s.subject),
-                        ].filter(Boolean)),
+                        new Set(
+                          [
+                            ...mySubjects.map((s) => s.name),
+                            ...students.map((s) => s.subject),
+                          ].filter(Boolean),
+                        ),
                       ).sort();
                       const list =
                         names.length > 0
