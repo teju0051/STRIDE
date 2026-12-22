@@ -16,6 +16,7 @@ import {
   ROLE_ROUTES,
 } from "@/lib/authService";
 import { hideGlobalLoader } from "../components/GlobalLoader";
+import StudentEligibilityModule from "../components/StudentEligibilityModule";
 import {
   LayoutDashboard,
   CalendarCheck,
@@ -41,11 +42,13 @@ import {
   Calendar,
   Lightbulb,
   Target,
+  ShieldCheck,
 } from "lucide-react";
 
 type StudentModuleKey =
   | "overview"
   | "recommendations"
+  | "eligibility"
   | "attendance"
   | "exams"
   | "notes"
@@ -139,6 +142,7 @@ const NAV_ITEMS: {
 }[] = [
   { key: "overview", label: "Dashboard", icon: LayoutDashboard },
   { key: "recommendations", label: "Recommendations", icon: Lightbulb },
+  { key: "eligibility", label: "Eligibility & Careers", icon: ShieldCheck },
   { key: "attendance", label: "Attendance & Lectures", icon: CalendarCheck },
   { key: "exams", label: "Exam Results", icon: Award },
   { key: "notes", label: "Mentoring Notes", icon: MessageSquareText },
@@ -1194,9 +1198,7 @@ export default function StudentDashboardPage() {
       const bd = breakdownBySubject.get(normalizeKey(subject));
       const faculty = bd?.faculty || primaryFaculty || "your subject faculty";
       const scoreDrop =
-        typeof test2 === "number" && test2 > 0
-          ? Math.max(0, test2 - marks)
-          : 0;
+        typeof test2 === "number" && test2 > 0 ? Math.max(0, test2 - marks) : 0;
       const isDeclining = scoreDrop >= rules.dropAlertPoints;
       const hasAtt = attendance !== null;
       const hasHw = assignments !== null && assignments > 0;
@@ -1253,24 +1255,32 @@ export default function StudentDashboardPage() {
       }
 
       if (hasAtt && attendance < rules.highAttendanceBelow) {
-        reasons.push(`Attendance ${attendance}% < ${rules.highAttendanceBelow}%`);
+        reasons.push(
+          `Attendance ${attendance}% < ${rules.highAttendanceBelow}%`,
+        );
         tips.push(
           `Prioritize attending every upcoming ${subject} lecture to push attendance back above ${rules.modAttendanceBelow}%.`,
         );
       } else if (hasAtt && attendance < rules.modAttendanceBelow) {
-        reasons.push(`Attendance ${attendance}% < ${rules.modAttendanceBelow}%`);
+        reasons.push(
+          `Attendance ${attendance}% < ${rules.modAttendanceBelow}%`,
+        );
         tips.push(
           `Catch up on missed ${subject} class notes with a classmate and avoid skipping upcoming labs/lectures.`,
         );
       }
 
       if (hasHw && assignments < rules.highAssignmentsBelow) {
-        reasons.push(`Assignments ${assignments}% < ${rules.highAssignmentsBelow}%`);
+        reasons.push(
+          `Assignments ${assignments}% < ${rules.highAssignmentsBelow}%`,
+        );
         tips.push(
           `Complete and submit pending ${subject} assignments right away — homework practice directly boosts exam marks.`,
         );
       } else if (hasHw && assignments < rules.modAssignmentsBelow) {
-        reasons.push(`Assignments ${assignments}% < ${rules.modAssignmentsBelow}%`);
+        reasons.push(
+          `Assignments ${assignments}% < ${rules.modAssignmentsBelow}%`,
+        );
         tips.push(
           `Finish remaining ${subject} practice sheets on schedule to reach ${rules.modAssignmentsBelow}%+.`,
         );
@@ -1292,7 +1302,8 @@ export default function StudentDashboardPage() {
         status,
         statusLabel,
         gapToTarget,
-        reason: reasons.length > 0 ? reasons.join(" · ") : "All metrics on track",
+        reason:
+          reasons.length > 0 ? reasons.join(" · ") : "All metrics on track",
         tips,
         source,
       };
@@ -1328,8 +1339,7 @@ export default function StudentDashboardPage() {
         group.marks.reduce((a, b) => a + b, 0) / group.marks.length,
       );
       const bd = breakdownBySubject.get(key);
-      const isPrimary =
-        record?.subject && normalizeKey(record.subject) === key;
+      const isPrimary = record?.subject && normalizeKey(record.subject) === key;
       recMap.set(
         key,
         evaluate({
@@ -1460,6 +1470,18 @@ export default function StudentDashboardPage() {
     onClick: () => void;
   }[] = [
     {
+      label: "Eligibility",
+      icon: ShieldCheck,
+      accent: "text-purple-400 bg-purple-500/15",
+      onClick: () => setActiveModule("eligibility"),
+    },
+    {
+      label: "Tips",
+      icon: Lightbulb,
+      accent: "text-[#FF7A59] bg-[#FF7A59]/15",
+      onClick: () => setActiveModule("recommendations"),
+    },
+    {
       label: "Attendance",
       icon: CalendarCheck,
       accent: "text-emerald-400 bg-emerald-500/15",
@@ -1470,24 +1492,6 @@ export default function StudentDashboardPage() {
       icon: Award,
       accent: "text-amber-400 bg-amber-500/15",
       onClick: () => setActiveModule("exams"),
-    },
-    {
-      label: "Notes",
-      icon: MessageSquareText,
-      accent: "text-[#E5252A] bg-[#E5252A]/15",
-      onClick: () => setActiveModule("notes"),
-    },
-    {
-      label: "Tips",
-      icon: Lightbulb,
-      accent: "text-[#FF7A59] bg-[#FF7A59]/15",
-      onClick: () => setActiveModule("recommendations"),
-    },
-    {
-      label: "Subjects",
-      icon: BookOpen,
-      accent: "text-sky-400 bg-sky-500/15",
-      onClick: () => setActiveModule("subjects"),
     },
   ];
 
@@ -1908,6 +1912,19 @@ export default function StudentDashboardPage() {
             </>
           )}
 
+          {/* ELIGIBILITY, HIGHER ED & PLACEMENTS */}
+          {activeModule === "eligibility" && (
+            <StudentEligibilityModule
+              studentId={record?.id || studentCode || "STU-3011"}
+              attendance={record?.attendance ?? 0}
+              test1={record?.test1 ?? 0}
+              test3={record?.test3 ?? 0}
+              assignments={record?.assignments ?? 0}
+              batchName={record?.batch_name || batchName || "IT"}
+              isDark={isDark}
+            />
+          )}
+
           {/* RECOMMENDATIONS */}
           {activeModule === "recommendations" && (
             <div className="space-y-5">
@@ -1959,7 +1976,9 @@ export default function StudentDashboardPage() {
                     · Faculty: {weakestSubject.faculty} ·{" "}
                     {weakestSubject.reason}
                   </p>
-                  <div className={`w-full h-2.5 rounded-full overflow-hidden ${t.track}`}>
+                  <div
+                    className={`w-full h-2.5 rounded-full overflow-hidden ${t.track}`}
+                  >
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-[#E5252A] to-[#FF7A59] transition-all duration-500"
                       style={{

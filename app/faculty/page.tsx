@@ -17,6 +17,7 @@ import {
 } from "@/lib/authService";
 import { hideGlobalLoader } from "../components/GlobalLoader";
 import StudentProfileModal from "../components/StudentProfileModal";
+import FacultyEligibilityModule from "../components/FacultyEligibilityModule";
 import {
   LayoutDashboard,
   FileSpreadsheet,
@@ -24,6 +25,7 @@ import {
   Award,
   BookMarked,
   BarChart3,
+  ShieldCheck,
   LogOut,
   Sun,
   Moon,
@@ -47,6 +49,7 @@ type FacultyModuleKey =
   | "attendance"
   | "exams"
   | "subjects"
+  | "eligibility"
   | "reports";
 
 interface ProfileRow {
@@ -125,6 +128,7 @@ const NAV_ITEMS: {
   { key: "attendance", label: "Attendance", icon: CalendarCheck },
   { key: "exams", label: "Examination & Results", icon: Award },
   { key: "subjects", label: "Assigned Subjects", icon: BookMarked },
+  { key: "eligibility", label: "Eligibility & Placements", icon: ShieldCheck },
   { key: "reports", label: "Reports & Analytics", icon: BarChart3 },
 ];
 
@@ -867,6 +871,12 @@ export default function FacultyDashboardPage() {
     onClick: () => void;
   }[] = [
     {
+      label: "Eligibility",
+      icon: ShieldCheck,
+      accent: "text-purple-400 bg-purple-500/15",
+      onClick: () => setActiveModule("eligibility"),
+    },
+    {
       label: "Exams",
       icon: Award,
       accent: "text-amber-400 bg-amber-500/15",
@@ -883,12 +893,6 @@ export default function FacultyDashboardPage() {
       icon: Upload,
       accent: "text-[#E5252A] bg-[#E5252A]/15",
       onClick: () => csvInputRef.current?.click(),
-    },
-    {
-      label: "Sample CSV",
-      icon: FileDown,
-      accent: "text-emerald-400 bg-emerald-500/15",
-      onClick: downloadSampleCsv,
     },
   ];
 
@@ -1967,6 +1971,14 @@ export default function FacultyDashboardPage() {
                 </tr>
               )),
             })}
+
+          {activeModule === "eligibility" && (
+            <FacultyEligibilityModule
+              facultyEmail={facultyEmail}
+              isDark={isDark}
+              onNotify={notify}
+            />
+          )}
 
           {activeModule === "reports" && (
             <div className="space-y-4">
